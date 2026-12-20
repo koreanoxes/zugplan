@@ -35,6 +35,27 @@ enum Appearance: Int, CaseIterable, Identifiable {
     }
 }
 
+enum TextSize: Int, CaseIterable, Identifiable {
+    case compact, normal, system
+    var id: Int { rawValue }
+
+    var title: String {
+        switch self {
+        case .compact: return "Компактный"
+        case .normal: return "Обычный"
+        case .system: return "Как в iOS"
+        }
+    }
+
+    var range: ClosedRange<DynamicTypeSize> {
+        switch self {
+        case .compact: return DynamicTypeSize.small...DynamicTypeSize.small
+        case .normal: return DynamicTypeSize.large...DynamicTypeSize.large
+        case .system: return DynamicTypeSize.xSmall...DynamicTypeSize.accessibility5
+        }
+    }
+}
+
 /// Путь сменился — только если есть онлайн-данные (без них данные о путях бывают неточными)
 func platformChanged(_ actual: String?, _ planned: String?, realtime: Bool) -> Bool {
     guard realtime, let actual, let planned else { return false }

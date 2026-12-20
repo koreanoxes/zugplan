@@ -3,6 +3,9 @@ import SwiftUI
 struct JourneyDetailView: View {
     let journey: Journey
 
+    @State private var tracking = LiveActivityManager.hasActive
+    @State private var trackError: String?
+
     private var shareText: String {
         var lines = ["\(journey.legs.first?.origin?.displayName ?? "") → \(journey.legs.last?.destination?.displayName ?? "")"]
         for leg in journey.rideLegs {
@@ -40,11 +43,34 @@ struct JourneyDetailView: View {
         .navigationTitle("Детали поездки")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
+            ToolbarItemGroup(placement: .topBarTrailing) {
+                Button {
+                    Task {
+                        if tracking {
+                            await LiveActivityManager.endAll()
+                            tracking = false
+                        } else {
+                            do {
+                                try await LiveActivityManager.start(journey: journey)
+                                tracking = true
+                            } catch {
+                                trackError = error.localizedDescription
+                            }
+                        }
+                    }
+                } label: {
+                    Image(systemName: tracking ? "bell.fill" : "bell")
+                }
                 ShareLink(item: shareText) {
                     Image(systemName: "square.and.arrow.up")
                 }
             }
+        }
+        .alert("Не удалось включить отслеживание",
+               isPresented: Binding(get: { trackError != nil }, set: { if !$0 { trackError = nil } })) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(trackError ?? "")
         }
     }
 
@@ -179,17 +205,17 @@ private struct LegBlock: View {
                 } label: {
                     HStack(alignment: .firstTextBaseline, spacing: 4) {
                         Text(stop.displayName)
-                            .font(.title3.weight(.bold))
+                            .font(.headline)
                             .foregroundStyle(.primary)
                             .multilineTextAlignment(.leading)
                         Image(systemName: "chevron.right")
-                            .font(.subheadline.weight(.bold))
+                            .font(.caption.weight(.semibold))
                             .foregroundStyle(Theme.accent)
                     }
                 }
                 .buttonStyle(.plain)
             } else {
-                Text(stop?.displayName ?? "").font(.title3.weight(.bold))
+                Text(stop?.displayName ?? "").font(.headline)
             }
             Spacer(minLength: 6)
             platform

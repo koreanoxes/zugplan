@@ -1,0 +1,192 @@
+import SwiftUI
+import UIKit
+
+/// Фото станций из Википедии: ищем рядом с координатами станции статью о вокзале.
+/// Загружается только при открытии станции и только если включено в настройках.
+enum PhotoSettings {
+    static let enabledKey = "stationPhotos"
+    static let wifiOnlyKey = "photosWifiOnly"
+}
+
+struct StationPhotoResult: @unchecked Sendable {
+    let image: UIImage
+    let title: String
+}
+
+actor StationPhotos {
+    static let shared = StationPhotos()
+
+    private var cache: [String: StationPhotoResult] = [:]
+    /// Станции, для которых Википедия точно ничего не нашла
+    private var misses: Set<String> = []
+
+    private struct WikiResponse: Decodable {
+        struct Query: Decodable { let pages: [String: Page] }
+        struct Page: Decodable {
+            let index: Int?
+            let title: String
+            let thumbnail: Thumb?
+        }
+        struct Thumb: Decodable { let source: String }
+        let query: Query?
+    }
+
+    private let keywords = ["bahnhof", "haltepunkt", "hauptbahnhof", "station", "busbahnhof"]
+
+    /// Запросы, которые уже идут: много строк списка просят одну и ту же станцию
+    private var inflight: [String: Task<StationPhotoResult?, Never>] = [:]
+
+    func photo(for stop: Stop, allowCellular: Bool) async -> StationPhotoResult? {
+        let key = stop.key
+        if let hit = cache[key] { return hit }
+        if misses.contains(key) { return nil }
+        if let running = inflight[key] { return await running.value }
+        let task = Task { await self.load(stop, key: key, allowCellular: allowCellular) }
+        inflight[key] = task
+        let result = await task.value
+        inflight[key] = nil
+        return result
+    }
+
+    private func load(_ stop: Stop, key: String, allowCellular: Bool) async -> StationPhotoResult? {
+        guard let lat = stop.latitude, let lon = stop.longitude else { return nil }
+
+        var comps = URLComponents(string: "https://de.wikipedia.org/w/api.php")!
+        comps.queryItems = [
+            .init(name: "action", value: "query"),
+            .init(name: "format", value: "json"),
+            .init(name: "generator", value: "geosearch"),
+            .init(name: "ggscoord", value: "\(lat)|\(lon)"),
+            .init(name: "ggsradius", value: "400"),
+            .init(name: "ggslimit", value: "10"),
+            .init(name: "prop", value: "pageimages"),
+            .init(name: "piprop", value: "thumbnail"),
+            .init(name: "pithumbsize", value: "900"),
+        ]
+        guard let url = comps.url else { return nil }
+
+        do {
+            let data = try await fetch(url, allowCellular: allowCellular)
+            let response = try JSONDecoder().decode(WikiResponse.self, from: data)
+            let pages = (response.query?.pages.values.map { $0 } ?? [])
+                .sorted { ($0.index ?? 0) < ($1.index ?? 0) }
+            let match = pages.first { page in
+                page.thumbnail != nil && keywords.contains { page.title.lowercased().contains($0) }
+            }
+            guard let match, let thumb = match.thumbnail, let imageURL = URL(string: thumb.source) else {
+                misses.insert(key)
+                return nil
+            }
+            let imageData = try await fetch(imageURL, allowCellular: allowCellular)
+            guard let image = UIImage(data: imageData) else { return nil }
+            let result = StationPhotoResult(image: image, title: match.title)
+            cache[key] = result
+            return result
+        } catch {
+            // нет сети / только Wi-Fi — попробуем в следующий раз
+            return nil
+        }
+    }
+
+    private func fetch(_ url: URL, allowCellular: Bool) async throws -> Data {
+        var request = URLRequest(url: url)
+        request.allowsCellularAccess = allowCellular
+        request.allowsExpensiveNetworkAccess = allowCellular
+        request.setValue("Zugplan-iOS/1.4 (personal sideloaded app)", forHTTPHeaderField: "User-Agent")
+        let (data, response) = try await URLSession.shared.data(for: request)
+        if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
+            throw URLError(.badServerResponse)
+        }
+        return data
+    }
+}
+
+/// Фото станции как фон: непрозрачное у своего края, к центру плавно исчезает.
+struct FadedStationPhoto: View {
+    let stop: Stop?
+    /// true — фото у левого края, false — у правого
+    let leading: Bool
+
+    @AppStorage(PhotoSettings.enabledKey) private var enabled = true
+    @AppStorage(PhotoSettings.wifiOnlyKey) private var wifiOnly = false
+    @Environment(\.colorScheme) private var scheme
+    @State private var photo: StationPhotoResult?
+
+    var body: some View {
+        GeometryReader { geo in
+            if enabled, let photo {
+                Image(uiImage: photo.image)
+                    .resizable()
+                    .scaledToFill()
+                    .frame(width: geo.size.width, height: geo.size.height)
+                    .clipped()
+                    .mask(
+                        LinearGradient(colors: [.black, .black.opacity(0.6), .clear],
+                                       startPoint: leading ? .leading : .trailing,
+                                       endPoint: leading ? .trailing : .leading)
+                    )
+                    .opacity(scheme == .dark ? 0.45 : 0.3)
+                    .transition(.opacity)
+            }
+        }
+        .allowsHitTesting(false)
+        .task(id: "\(enabled)-\(wifiOnly)-\(stop?.key ?? "")") {
+            guard enabled, let stop else { photo = nil; return }
+            let result = await StationPhotos.shared.photo(for: stop, allowCellular: !wifiOnly)
+            withAnimation(.easeOut(duration: 0.3)) { photo = result }
+        }
+    }
+}
+
+/// Фон строки поездки: слева станция отправления, справа — прибытия
+struct RoutePhotoBackground: View {
+    let from: Stop?
+    let to: Stop?
+
+    var body: some View {
+        ZStack {
+            Color(.secondarySystemGroupedBackground)
+            HStack(spacing: 0) {
+                FadedStationPhoto(stop: from, leading: true)
+                FadedStationPhoto(stop: to, leading: false)
+            }
+        }
+    }
+}
+
+/// Шапка с фото станции. Пустая, если фото нет или они отключены.
+struct StationPhotoHeader: View {
+    let stop: Stop
+
+    @AppStorage(PhotoSettings.enabledKey) private var enabled = true
+    @AppStorage(PhotoSettings.wifiOnlyKey) private var wifiOnly = false
+    @State private var photo: StationPhotoResult?
+
+    var body: some View {
+        Group {
+            if enabled, let photo {
+                ZStack(alignment: .bottomLeading) {
+                    Image(uiImage: photo.image)
+                        .resizable()
+                        .scaledToFill()
+                        .frame(height: 180)
+                        .frame(maxWidth: .infinity)
+                        .clipped()
+                    LinearGradient(colors: [.clear, .black.opacity(0.55)],
+                                   startPoint: .center, endPoint: .bottom)
+                    Text("Фото: Википедия · \(photo.title)")
+                        .font(.caption2)
+                        .foregroundStyle(.white.opacity(0.85))
+                        .padding(8)
+                }
+                .frame(height: 180)
+                .transition(.opacity)
+            }
+        }
+        .task(id: "\(enabled)-\(wifiOnly)-\(stop.key)") {
+            guard enabled else { photo = nil; return }
+            let result = await StationPhotos.shared.photo(for: stop, allowCellular: !wifiOnly)
+            withAnimation(.easeOut(duration: 0.25)) { photo = result }
+        }
+    }
+}

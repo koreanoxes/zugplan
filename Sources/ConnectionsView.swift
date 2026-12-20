@@ -37,6 +37,7 @@ struct ConnectionsView: View {
                     } label: {
                         ConnectionRow(journey: journey)
                     }
+                    .listRowBackground(RoutePhotoBackground(from: query.from, to: query.to))
                 }
                 if laterRef != nil && !journeys.isEmpty {
                     pagerButton("Позже") { await loadMore(earlier: false) }
@@ -151,7 +152,7 @@ struct ConnectionRow: View {
                           actual: first?.departure ?? journey.departure,
                           realtime: first?.realtime ?? false,
                           cancelled: journey.isCancelled, large: true)
-                Text("–").font(.title3.weight(.bold))
+                Text("–").font(.headline)
                 TimeStack(planned: last?.plannedArrival ?? journey.plannedArrival,
                           actual: last?.arrival ?? journey.arrival,
                           realtime: last?.realtime ?? false,

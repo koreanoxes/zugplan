@@ -22,6 +22,9 @@ struct StationView: View {
 
     var body: some View {
         List {
+            StationPhotoHeader(stop: stop)
+                .listRowInsets(EdgeInsets())
+                .listRowSeparator(.hidden)
             if let errorText {
                 ErrorRow(text: errorText)
             }

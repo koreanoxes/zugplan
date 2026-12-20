@@ -4,6 +4,9 @@ struct SettingsView: View {
     @EnvironmentObject private var favorites: FavoritesStore
     @AppStorage(APIClient.baseURLKey) private var baseURL = ""
     @AppStorage("appearance") private var appearance = Appearance.system.rawValue
+    @AppStorage("textSize") private var textSize = TextSize.compact.rawValue
+    @AppStorage(PhotoSettings.enabledKey) private var photosEnabled = true
+    @AppStorage(PhotoSettings.wifiOnlyKey) private var photosWifiOnly = false
 
     var body: some View {
         Form {
@@ -20,6 +23,27 @@ struct SettingsView: View {
                 Text("Тема")
             } footer: {
                 Text("«Системная» следует настройке iPhone.")
+            }
+
+            Section("Размер текста") {
+                Picker("Размер текста", selection: $textSize) {
+                    ForEach(TextSize.allCases) { s in
+                        Text(s.title).tag(s.rawValue)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .listRowBackground(Color.clear)
+                .listRowInsets(EdgeInsets())
+            }
+
+            Section {
+                Toggle("Показывать фото станций", isOn: $photosEnabled)
+                Toggle("Только по Wi-Fi", isOn: $photosWifiOnly)
+                    .disabled(!photosEnabled)
+            } header: {
+                Text("Фото станций")
+            } footer: {
+                Text("Фото из Википедии, ~100 КБ на станцию. Загружаются только при открытии табло станции.")
             }
 
             Section {

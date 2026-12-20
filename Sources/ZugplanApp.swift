@@ -5,6 +5,7 @@ struct ZugplanApp: App {
     @StateObject private var favorites = FavoritesStore()
     @StateObject private var appState = AppState()
     @AppStorage("appearance") private var appearance = Appearance.system.rawValue
+    @AppStorage("textSize") private var textSize = TextSize.compact.rawValue
 
     var body: some Scene {
         WindowGroup {
@@ -12,6 +13,7 @@ struct ZugplanApp: App {
                 .environmentObject(favorites)
                 .environmentObject(appState)
                 .tint(Theme.accent)
+                .dynamicTypeSize((TextSize(rawValue: textSize) ?? .compact).range)
                 .preferredColorScheme(Appearance(rawValue: appearance)?.scheme)
         }
     }
@@ -38,5 +40,6 @@ struct RootView: View {
                 .tabItem { Label("Настройки", systemImage: "gearshape.fill") }
                 .tag(AppTab.settings)
         }
+        .task { await LiveActivityManager.endFinished() }
     }
 }

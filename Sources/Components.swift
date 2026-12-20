@@ -59,16 +59,16 @@ struct LineBadge: View {
     var body: some View {
         HStack(spacing: 6) {
             Image(systemName: productSymbol(line?.product))
-                .font(.caption)
+                .font(.caption2)
             Rectangle()
-                .frame(width: 1, height: 14)
+                .frame(width: 1, height: 12)
                 .opacity(0.6)
             Text((full ? line?.fullName : line?.name) ?? line?.name ?? "?")
-                .font(.subheadline.weight(.bold))
+                .font(.footnote.weight(.semibold))
                 .lineLimit(1)
         }
-        .padding(.horizontal, 8)
-        .padding(.vertical, 4)
+        .padding(.horizontal, 7)
+        .padding(.vertical, 3)
         .foregroundStyle(foreground)
         .background(background, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
         .fixedSize()
@@ -91,7 +91,7 @@ struct TimeStack: View {
         return Int(actual.timeIntervalSince(planned) / 60)
     }
 
-    private var font: Font { large ? .title3.weight(.bold) : .body.weight(.semibold) }
+    private var font: Font { large ? .headline : .subheadline.weight(.medium) }
 
     var body: some View {
         VStack(alignment: alignment, spacing: 1) {
@@ -124,10 +124,10 @@ struct PlatformBadge: View {
         if let value = actual ?? planned {
             let changed = platformChanged(actual, planned, realtime: realtime)
             Text("Пл. \(value)")
-                .font(.subheadline.weight(.bold))
+                .font(.footnote.weight(.semibold))
                 .foregroundStyle(.white)
-                .padding(.horizontal, 7)
-                .padding(.vertical, 3)
+                .padding(.horizontal, 6)
+                .padding(.vertical, 2)
                 .background(changed ? Theme.late : Theme.platform,
                             in: RoundedRectangle(cornerRadius: 5, style: .continuous))
                 .fixedSize()

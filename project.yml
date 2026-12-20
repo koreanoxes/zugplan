@@ -5,12 +5,26 @@ options:
     iOS: "17.0"
   createIntermediateGroups: true
 
+settingGroups:
+  unsigned:
+    TARGETED_DEVICE_FAMILY: "1"
+    SWIFT_VERSION: "5.0"
+    MARKETING_VERSION: "1.4"
+    CURRENT_PROJECT_VERSION: "5"
+    CODE_SIGN_STYLE: Manual
+    CODE_SIGNING_ALLOWED: "NO"
+    CODE_SIGNING_REQUIRED: "NO"
+    CODE_SIGN_IDENTITY: ""
+
 targets:
   Zugplan:
     type: application
     platform: iOS
     sources:
       - path: Sources
+      - path: Shared
+    dependencies:
+      - target: ZugplanWidgets
     info:
       path: Support/Info.plist
       properties:
@@ -20,22 +34,35 @@ targets:
         UILaunchScreen: {}
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
-        # Разрешает http-запросы к своему db-rest серверу в локальной сети
+        NSSupportsLiveActivities: true
+        # Разрешает http-запросы к своему API-серверу в локальной сети
         NSAppTransportSecurity:
           NSAllowsArbitraryLoads: true
         NSLocalNetworkUsageDescription: "Нужно для подключения к вашему собственному API-серверу в локальной сети."
     settings:
+      groups: [unsigned]
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.local.zugplan
-        MARKETING_VERSION: "1.3"
-        CURRENT_PROJECT_VERSION: "4"
-        TARGETED_DEVICE_FAMILY: "1"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
-        SWIFT_VERSION: "5.0"
-        CODE_SIGN_STYLE: Manual
-        CODE_SIGNING_ALLOWED: "NO"
-        CODE_SIGNING_REQUIRED: "NO"
-        CODE_SIGN_IDENTITY: ""
+
+  ZugplanWidgets:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: Widgets
+      - path: Shared
+    info:
+      path: Support/Widgets-Info.plist
+      properties:
+        CFBundleDisplayName: Zugplan
+        CFBundleShortVersionString: "$(MARKETING_VERSION)"
+        CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    settings:
+      groups: [unsigned]
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.local.zugplan.widgets
 
 schemes:
   Zugplan:

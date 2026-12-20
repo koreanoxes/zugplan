@@ -41,6 +41,12 @@ jobs:
           cp -R build/Build/Products/Release-iphoneos/Zugplan.app Payload/
           # Ad-hoc подпись с entitlements: AltStore читает их из бинарника и
           # не может разобрать полностью неподписанное приложение.
+          # сначала расширение (Live Activity / Dynamic Island), потом само приложение
+          for appex in Payload/Zugplan.app/PlugIns/*.appex; do
+            [ -e "$appex" ] || continue
+            codesign --force --sign - --timestamp=none \
+              --entitlements Support/ZugplanWidgets.entitlements "$appex"
+          done
           codesign --force --sign - --timestamp=none \
             --entitlements Support/Zugplan.entitlements Payload/Zugplan.app
           codesign -d --entitlements :- Payload/Zugplan.app

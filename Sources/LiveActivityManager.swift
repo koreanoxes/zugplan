@@ -49,6 +49,7 @@ enum LiveActivityManager {
             realtime: journey.realtime
         )
         // staleDate = отправление: после него Dynamic Island переключается на прибытие
+        PCSync.remember(journey, key: key(for: journey))
         do {
             _ = try Activity.request(attributes: attributes,
                                      content: ActivityContent(state: state, staleDate: dep),
@@ -118,10 +119,15 @@ final class TrackingStore: ObservableObject {
     deinit { watcher?.cancel() }
 
     func refresh() {
+        let previous = Set(items.map(\.id))
         items = LiveActivityManager.activities
             .filter { $0.activityState == .active || $0.activityState == .stale }
             .map { Item(id: $0.id, attributes: $0.attributes, state: $0.content.state) }
             .sorted { $0.state.departure < $1.state.departure }
+        // список изменился — сообщить ПК
+        if Set(items.map(\.id)) != previous {
+            Task { await PCSync.shared.push() }
+        }
     }
 
     func end(_ item: Item) {

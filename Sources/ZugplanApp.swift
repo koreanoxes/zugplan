@@ -57,7 +57,11 @@ struct RootView: View {
             tracking.refresh()
         }
         .onChange(of: scenePhase) { _, phase in
-            if phase == .active { tracking.refresh() }
+            if phase == .active {
+                tracking.refresh()
+                // ПК мог быть выключен, когда включали поездку
+                Task { await PCSync.shared.push() }
+            }
         }
     }
 }

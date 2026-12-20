@@ -77,6 +77,16 @@ struct SettingsView: View {
             }
 
             Section {
+                NavigationLink {
+                    PCSyncSettingsView()
+                } label: {
+                    Label("Поездки на компьютере", systemImage: "desktopcomputer")
+                }
+            } footer: {
+                Text("Показывать отсчёт до транспорта в Dynamic Island на ПК.")
+            }
+
+            Section {
                 TextField(APIClient.defaultBaseURL, text: $baseURL)
                     .keyboardType(.URL)
                     .textInputAutocapitalization(.never)

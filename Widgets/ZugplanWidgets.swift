@@ -168,15 +168,14 @@ private struct TimeColumn: View {
     }
 }
 
-/// Полоса всей поездки: сама заполняется от отправления до прибытия
-private struct TripProgress: View {
-    let context: ActivityViewContext<TripActivityAttributes>
+/// Отрезок полосы, который сам заполняется от start до end
+private struct FillingSegment: View {
+    let start: Date
+    let end: Date
     let tint: Color
 
     var body: some View {
-        let start = context.state.departure
-        let end = max(context.state.arrival, start.addingTimeInterval(60))
-        ProgressView(timerInterval: start...end, countsDown: false) {
+        ProgressView(timerInterval: start...max(end, start.addingTimeInterval(60)), countsDown: false) {
             EmptyView()
         } currentValueLabel: {
             EmptyView()
@@ -184,6 +183,42 @@ private struct TripProgress: View {
         .progressViewStyle(.linear)
         .tint(tint)
         .labelsHidden()
+    }
+}
+
+/// Полоса поездки как в приложении: каждый транспорт — свой отрезок своего цвета
+/// (длина по времени в пути), пересадки — серые точки между ними.
+private struct TripProgress: View {
+    let context: ActivityViewContext<TripActivityAttributes>
+    let tint: Color
+
+    var body: some View {
+        if let legs = context.attributes.legs, legs.count > 1 {
+            GeometryReader { geo in
+                let gaps = legs.count - 1
+                let dot: CGFloat = 4, spacing: CGFloat = 3
+                let available = max(geo.size.width - CGFloat(gaps) * (dot + spacing * 2), 10)
+                let secs = legs.map { max($0.arrival.timeIntervalSince($0.departure), 60) }
+                let total = secs.reduce(0, +)
+                // короткие поездки не должны исчезать: минимум 14 pt
+                let minW: CGFloat = min(14, available / CGFloat(legs.count))
+                let raw = secs.map { max(available * CGFloat($0 / total), minW) }
+                let scale = available / raw.reduce(0, +)
+                HStack(spacing: spacing) {
+                    ForEach(Array(legs.enumerated()), id: \.offset) { i, leg in
+                        if i > 0 {
+                            Circle().fill(.white.opacity(0.35)).frame(width: dot, height: dot)
+                        }
+                        FillingSegment(start: leg.departure, end: leg.arrival, tint: color(hex: leg.color))
+                            .frame(width: raw[i] * scale)
+                    }
+                }
+                .frame(maxHeight: .infinity)
+            }
+            .frame(height: 6)
+        } else {
+            FillingSegment(start: context.state.departure, end: context.state.arrival, tint: tint)
+        }
     }
 }
 
@@ -196,11 +231,34 @@ private struct LegList: View {
 
     var body: some View {
         let now = Date()
-        // показываем с текущей части: уже проеханные не нужны
-        let start = min(current ?? 0, max(legs.count - 1, 0))
+        // уже проеханные не нужны; в острове текущий транспорт и так наверху — показываем следующие
+        let base = current ?? 0
+        let start = min(compact ? base + 1 : base, legs.count)
         let shown = Array(legs.enumerated()).dropFirst(start).prefix(maxRows)
         VStack(spacing: compact ? 4 : 6) {
             ForEach(Array(shown), id: \.offset) { i, leg in
+                if compact {
+                    // одна строка: линия · станция пересадки · время · через сколько
+                    HStack(spacing: 6) {
+                        LineChip(line: leg.line, product: leg.product, color: color(hex: leg.color))
+                        Text(leg.from)
+                            .font(.caption)
+                            .foregroundStyle(.white.opacity(0.8))
+                            .lineLimit(1)
+                        Spacer(minLength: 4)
+                        Text(hm(leg.departure))
+                            .font(.caption.weight(.bold))
+                            .monospacedDigit()
+                        if leg.departure > now {
+                            Text(timerInterval: now...leg.departure, countsDown: true)
+                                .font(.caption.weight(.semibold))
+                                .monospacedDigit()
+                                .foregroundStyle(color(hex: leg.color))
+                                .multilineTextAlignment(.trailing)
+                                .frame(width: 52, alignment: .trailing)
+                        }
+                    }
+                } else {
                 HStack(spacing: 8) {
                     LineChip(line: leg.line, product: leg.product, color: color(hex: leg.color))
                         .frame(minWidth: 48, alignment: .leading)
@@ -235,6 +293,7 @@ private struct LegList: View {
                         .frame(maxWidth: 64, alignment: .trailing)
                     }
                 }
+                }
             }
         }
     }
@@ -264,7 +323,7 @@ struct TripLiveActivity: Widget {
                     }
                 }
                 DynamicIslandExpandedRegion(.bottom) {
-                    VStack(spacing: 8) {
+                    VStack(spacing: 7) {
                         HStack {
                             Text(focus.label)
                                 .font(.footnote)
@@ -277,7 +336,8 @@ struct TripLiveActivity: Widget {
                         }
                         TripProgress(context: context, tint: focus.color)
                         if let legs = context.attributes.legs, legs.count > 1 {
-                            LegList(legs: legs, current: focus.index, maxRows: 3, compact: true)
+                            // в острове мало места: две следующие пересадки в одну строку
+                            LegList(legs: legs, current: focus.index, maxRows: 2, compact: true)
                         } else {
                             HStack {
                                 Text("\(context.attributes.fromName) → \(context.attributes.toName)")

@@ -108,6 +108,9 @@ private struct MotisLeg: Decodable {
     var distance: Double?
     var intermediateStops: [MotisPlace]?
     var alerts: [MotisAlert]?
+    var agencyName: String?
+    var bikesAllowed: Bool?
+    var wheelchairAccessible: String?
 }
 
 private struct MotisItinerary: Decodable {
@@ -381,7 +384,16 @@ final class APIClient {
             cancelled: l.cancelled,
             stopovers: stopovers,
             remarks: Mapping.remarks(l.alerts),
-            realtime: rt == true
+            realtime: rt == true,
+            operatorName: walking ? nil : l.agencyName.flatMap { $0.isEmpty ? nil : $0 },
+            bikesAllowed: walking ? nil : l.bikesAllowed,
+            wheelchairAccessible: walking ? nil : l.wheelchairAccessible.flatMap { value -> Bool? in
+                switch value {
+                case "ACCESSIBLE": return true
+                case "NOT_ACCESSIBLE": return false
+                default: return nil
+                }
+            }
         )
     }
 }

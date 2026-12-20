@@ -94,6 +94,9 @@ struct Leg: Identifiable {
     var stopovers: [Stopover]?
     var remarks: [Remark]?
     var realtime: Bool = false
+    var operatorName: String? = nil
+    var bikesAllowed: Bool? = nil
+    var wheelchairAccessible: Bool? = nil
 
     var id: String {
         (tripId ?? "walk-\(origin?.key ?? "")-\(destination?.key ?? "")")

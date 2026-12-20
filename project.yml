@@ -1,4 +1,4 @@
-name: Zugplan
+﻿name: Zugplan
 options:
   bundleIdPrefix: com.local
   deploymentTarget:
@@ -9,8 +9,8 @@ settingGroups:
   unsigned:
     TARGETED_DEVICE_FAMILY: "1"
     SWIFT_VERSION: "5.0"
-    MARKETING_VERSION: "1.4"
-    CURRENT_PROJECT_VERSION: "5"
+    MARKETING_VERSION: "1.5"
+    CURRENT_PROJECT_VERSION: "6"
     CODE_SIGN_STYLE: Manual
     CODE_SIGNING_ALLOWED: "NO"
     CODE_SIGNING_REQUIRED: "NO"
@@ -29,16 +29,17 @@ targets:
       path: Support/Info.plist
       properties:
         CFBundleDisplayName: Zugplan
+        CFBundleDevelopmentRegion: ru
         CFBundleShortVersionString: "$(MARKETING_VERSION)"
         CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
         UILaunchScreen: {}
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
         NSSupportsLiveActivities: true
-        # Разрешает http-запросы к своему API-серверу в локальной сети
+        # Р Р°Р·СЂРµС€Р°РµС‚ http-Р·Р°РїСЂРѕСЃС‹ Рє СЃРІРѕРµРјСѓ API-СЃРµСЂРІРµСЂСѓ РІ Р»РѕРєР°Р»СЊРЅРѕР№ СЃРµС‚Рё
         NSAppTransportSecurity:
           NSAllowsArbitraryLoads: true
-        NSLocalNetworkUsageDescription: "Нужно для подключения к вашему собственному API-серверу в локальной сети."
+        NSLocalNetworkUsageDescription: "РќСѓР¶РЅРѕ РґР»СЏ РїРѕРґРєР»СЋС‡РµРЅРёСЏ Рє РІР°С€РµРјСѓ СЃРѕР±СЃС‚РІРµРЅРЅРѕРјСѓ API-СЃРµСЂРІРµСЂСѓ РІ Р»РѕРєР°Р»СЊРЅРѕР№ СЃРµС‚Рё."
     settings:
       groups: [unsigned]
       base:

@@ -17,29 +17,25 @@ struct JourneyDetailView: View {
     var body: some View {
         ScrollView {
             VStack(spacing: 0) {
-                HStack {
-                    Text((journey.plannedDeparture ?? Date()).formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated).year()))
-                    Spacer()
-                    Text("В пути: \(durationText(journey.duration))")
-                }
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-                .padding(.horizontal, 16)
-                .padding(.vertical, 14)
+                summary
+                Divider()
 
                 ForEach(Array(journey.legs.enumerated()), id: \.offset) { index, leg in
                     if leg.isWalking {
                         WalkBand(leg: leg)
                     } else {
                         if let gap = transferGap(before: index) {
-                            GapBand(text: "Пересадка", minutes: gap)
+                            GapBand(text: gap < 5 ? "Пересадка · мало времени" : "Пересадка",
+                                    minutes: gap, warning: gap < 5)
                         }
                         LegBlock(leg: leg)
                     }
+                    Divider()
                 }
             }
             .padding(.bottom, 24)
         }
+        .background(Color(.systemBackground))
         .navigationTitle("Детали поездки")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -74,6 +70,43 @@ struct JourneyDetailView: View {
         }
     }
 
+    /// Шапка: дата, длительность, пересадки, полоска маршрута
+    private var summary: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text((journey.plannedDeparture ?? Date()).ruLongDate)
+                Spacer()
+                Text("В пути: \(durationText(journey.duration))")
+            }
+            .font(.subheadline)
+            .foregroundStyle(.secondary)
+
+            HStack(spacing: 6) {
+                Text(journey.legs.first?.origin?.displayName ?? "")
+                Image(systemName: "arrow.right").font(.caption.weight(.bold)).foregroundStyle(.secondary)
+                Text(journey.legs.last?.destination?.displayName ?? "")
+            }
+            .font(.headline)
+            .lineLimit(1)
+
+            RouteBar(journey: journey)
+
+            HStack(spacing: 14) {
+                Label(journey.changes == 0 ? "без пересадок" : "пересадок: \(journey.changes)",
+                      systemImage: "arrow.left.arrow.right")
+                if journey.realtime {
+                    Label("онлайн-данные", systemImage: "dot.radiowaves.left.and.right")
+                        .foregroundStyle(Theme.onTime)
+                } else {
+                    Label("по расписанию", systemImage: "calendar")
+                }
+            }
+            .font(.footnote)
+            .foregroundStyle(.secondary)
+        }
+        .padding(16)
+    }
+
     /// Минуты между двумя поездками подряд (если между ними нет пешего отрезка)
     private func transferGap(before index: Int) -> Int? {
         guard index > 0 else { return nil }
@@ -92,6 +125,8 @@ private struct LegBlock: View {
     let leg: Leg
     @State private var expanded = false
 
+    private var color: Color { lineColor(leg.line) }
+
     private var intermediate: [Stopover] {
         let all = leg.stopovers ?? []
         guard all.count > 2 else { return [] }
@@ -107,7 +142,7 @@ private struct LegBlock: View {
     var body: some View {
         VStack(spacing: 0) {
             // Отправление
-            TimelineRow(marker: .start) {
+            TimelineRow(marker: .start, color: color) {
                 TimeStack(planned: leg.plannedDeparture, actual: leg.departure,
                           realtime: leg.realtime, cancelled: leg.isCancelled, large: true)
             } content: {
@@ -117,24 +152,44 @@ private struct LegBlock: View {
             }
 
             // Поезд / автобус
-            TimelineRow(marker: .line) {
+            TimelineRow(marker: .line, color: color) {
                 Text(durationText(legDuration))
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
-                    .padding(.top, 30)
+                    .padding(.top, 40)
             } content: {
-                VStack(alignment: .leading, spacing: 8) {
-                    LineBadge(line: leg.line, full: true)
+                VStack(alignment: .leading, spacing: 10) {
+                    LineBadge(line: leg.line, full: true, large: true)
                     if let d = leg.direction {
                         Text("в сторону \(d)")
-                            .font(.subheadline)
+                            .font(.body)
                             .foregroundStyle(.secondary)
                     }
+
+                    HStack(spacing: 6) {
+                        if let bikes = leg.bikesAllowed {
+                            FeatureChip(icon: "bicycle", crossed: !bikes)
+                        }
+                        if let wheel = leg.wheelchairAccessible {
+                            FeatureChip(icon: "figure.roll", crossed: !wheel)
+                        }
+                        if leg.realtime {
+                            FeatureChip(icon: "dot.radiowaves.left.and.right")
+                        }
+                    }
+
+                    if let op = leg.operatorName {
+                        Label(op, systemImage: "building.2")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
+
                     ForEach(Array((leg.remarks ?? []).filter(\.isImportant).enumerated()), id: \.offset) { _, r in
                         Label(r.displayText, systemImage: "exclamationmark.circle.fill")
                             .font(.subheadline)
                             .foregroundStyle(.orange)
                     }
+
                     if !intermediate.isEmpty {
                         Button {
                             withAnimation(.snappy) { expanded.toggle() }
@@ -144,31 +199,29 @@ private struct LegBlock: View {
                                     .foregroundStyle(Theme.accent)
                                     .font(.subheadline.weight(.semibold))
                                 Text(stopsText(intermediate.count))
-                                    .foregroundStyle(.primary)
+                                    .foregroundStyle(Color.primary)
                             }
                         }
                         .buttonStyle(.plain)
-                        .padding(.top, 4)
                     }
                 }
-                .padding(.top, 6)
+                .padding(.vertical, 8)
             }
 
             // Промежуточные остановки
             if expanded {
                 ForEach(Array(intermediate.enumerated()), id: \.offset) { _, s in
-                    TimelineRow(marker: .stop) {
+                    TimelineRow(marker: .stop, color: color) {
                         TimeStack(planned: s.plannedDeparture ?? s.plannedArrival,
                                   actual: s.departure ?? s.arrival,
                                   realtime: leg.realtime, cancelled: s.cancelled == true)
-                            .font(.subheadline)
                     } content: {
                         HStack(alignment: .firstTextBaseline) {
                             Text(s.stop?.displayName ?? "")
                                 .foregroundStyle(.secondary)
                             Spacer(minLength: 6)
                             if let p = s.departurePlatform ?? s.arrivalPlatform {
-                                Text("Пл. \(p)").font(.caption).foregroundStyle(.secondary)
+                                Text("Пл. \(p)").font(.footnote).foregroundStyle(.secondary)
                             }
                         }
                     }
@@ -176,7 +229,7 @@ private struct LegBlock: View {
             }
 
             // Прибытие
-            TimelineRow(marker: .end) {
+            TimelineRow(marker: .end, color: color) {
                 TimeStack(planned: leg.plannedArrival, actual: leg.arrival,
                           realtime: leg.realtime, cancelled: leg.isCancelled, large: true)
             } content: {
@@ -185,7 +238,7 @@ private struct LegBlock: View {
                                                                      realtime: leg.realtime))
             }
         }
-        .padding(.top, 14)
+        .padding(.top, 16)
         .background(Theme.block)
     }
 
@@ -203,19 +256,19 @@ private struct LegBlock: View {
                 NavigationLink {
                     StationView(stop: stop)
                 } label: {
-                    HStack(alignment: .firstTextBaseline, spacing: 4) {
+                    HStack(alignment: .firstTextBaseline, spacing: 5) {
                         Text(stop.displayName)
-                            .font(.headline)
-                            .foregroundStyle(.primary)
+                            .font(.title3.weight(.semibold))
+                            .foregroundStyle(Color.primary)
                             .multilineTextAlignment(.leading)
                         Image(systemName: "chevron.right")
-                            .font(.caption.weight(.semibold))
+                            .font(.footnote.weight(.bold))
                             .foregroundStyle(Theme.accent)
                     }
                 }
                 .buttonStyle(.plain)
             } else {
-                Text(stop?.displayName ?? "").font(.headline)
+                Text(stop?.displayName ?? "").font(.title3.weight(.semibold))
             }
             Spacer(minLength: 6)
             platform
@@ -248,20 +301,54 @@ private struct GapBand: View {
     let text: String
     let minutes: Int
     var icon: String = "arrow.left.arrow.right"
+    var warning: Bool = false
 
     var body: some View {
-        TimelineRow(marker: .line, dotted: true) {
+        TimelineRow(marker: .line, color: Theme.rail, dotted: true) {
             Text("\(minutes) мин")
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
-                .padding(.top, 14)
+                .padding(.top, 18)
         } content: {
             Label(text, systemImage: icon)
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-                .padding(.vertical, 14)
+                .font(.body)
+                .foregroundStyle(warning ? Color.orange : Color.secondary)
+                .padding(.vertical, 18)
         }
         .background(Theme.band)
+    }
+}
+
+// MARK: - Полоска пропорций маршрута
+
+struct RouteBar: View {
+    let journey: Journey
+
+    private var segments: [(Color, Double, Bool)] {
+        journey.legs.map { leg in
+            let start = leg.departure ?? leg.plannedDeparture
+            let end = leg.arrival ?? leg.plannedArrival
+            let seconds = (start != nil && end != nil) ? max(end!.timeIntervalSince(start!), 60) : 60
+            return (leg.isWalking ? Color.secondary.opacity(0.35) : lineColor(leg.line), seconds, leg.isWalking)
+        }
+    }
+
+    var body: some View {
+        GeometryReader { geo in
+            let total = segments.reduce(0) { $0 + $1.1 }
+            let spacing: CGFloat = 2
+            let available = max(geo.size.width - spacing * CGFloat(max(segments.count - 1, 0)), 1)
+            HStack(spacing: spacing) {
+                ForEach(Array(segments.enumerated()), id: \.offset) { _, seg in
+                    Capsule()
+                        .fill(seg.0)
+                        .frame(width: max(available * CGFloat(seg.1 / max(total, 1)), 4),
+                               height: seg.2 ? 3 : 6)
+                }
+            }
+            .frame(maxHeight: .infinity)
+        }
+        .frame(height: 8)
     }
 }
 
@@ -271,6 +358,7 @@ enum TimelineMarker { case start, line, stop, end }
 
 struct TimelineRow<Left: View, Content: View>: View {
     let marker: TimelineMarker
+    var color: Color = Theme.rail
     var dotted: Bool = false
     @ViewBuilder let left: Left
     @ViewBuilder let content: Content
@@ -278,12 +366,12 @@ struct TimelineRow<Left: View, Content: View>: View {
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
             left
-                .frame(width: 62, alignment: .leading)
+                .frame(width: 66, alignment: .leading)
             rail
-                .frame(width: 18)
+                .frame(width: 20)
             content
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.bottom, marker == .end ? 16 : 12)
+                .padding(.bottom, marker == .end ? 18 : 12)
         }
         .padding(.horizontal, 16)
         .fixedSize(horizontal: false, vertical: true)
@@ -296,13 +384,14 @@ struct TimelineRow<Left: View, Content: View>: View {
             switch marker {
             case .start, .end:
                 Circle()
-                    .strokeBorder(Theme.rail, lineWidth: 3)
-                    .frame(width: 16, height: 16)
+                    .strokeBorder(color, lineWidth: 4)
+                    .background(Circle().fill(Theme.block))
+                    .frame(width: 20, height: 20)
             case .stop:
                 Circle()
-                    .fill(Theme.rail)
-                    .frame(width: 8, height: 8)
-                    .padding(.vertical, 4)
+                    .fill(color)
+                    .frame(width: 9, height: 9)
+                    .padding(.vertical, 5)
             case .line:
                 EmptyView()
             }
@@ -313,8 +402,8 @@ struct TimelineRow<Left: View, Content: View>: View {
 
     private func segment(visible: Bool) -> some View {
         VLine()
-            .stroke(visible ? Theme.rail : Color.clear,
-                    style: StrokeStyle(lineWidth: 3, lineCap: .round, dash: dotted ? [0.1, 7] : []))
-            .frame(width: 3)
+            .stroke(visible ? color : Color.clear,
+                    style: StrokeStyle(lineWidth: 4, lineCap: .round, dash: dotted ? [0.1, 8] : []))
+            .frame(width: 4)
     }
 }

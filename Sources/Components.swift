@@ -2,6 +2,18 @@ import SwiftUI
 
 extension Date {
     var hm: String { formatted(date: .omitted, time: .shortened) }
+
+    /// «пн, 21 декабря 2026 г.»
+    var ruLongDate: String {
+        formatted(Date.FormatStyle(locale: Locale(identifier: "ru_RU"))
+            .weekday(.abbreviated).day().month(.wide).year())
+    }
+
+    /// «21 дек., 23:26»
+    var ruShortDateTime: String {
+        formatted(Date.FormatStyle(locale: Locale(identifier: "ru_RU"))
+            .day().month(.abbreviated).hour().minute())
+    }
 }
 
 func durationText(_ interval: TimeInterval?) -> String {
@@ -25,14 +37,29 @@ func productSymbol(_ product: String?) -> String {
     }
 }
 
-func productColor(_ product: String?) -> Color {
+/// Своя палитра по виду транспорта (цвета из данных перевозчиков бывают случайными и кислотными)
+func paletteHex(product: String?, name: String?) -> String {
     switch product {
-    case "suburban": return Color(red: 0.2, green: 0.5, blue: 0.25)
-    case "subway": return Color(red: 0.1, green: 0.3, blue: 0.7)
-    case "tram": return Color(red: 0.75, green: 0.25, blue: 0.15)
-    case "bus": return Color(red: 0.5, green: 0.3, blue: 0.65)
-    default: return Color(.systemGray)
+    case "nationalExpress": return "2E4A70"   // ICE — глубокий синий
+    case "national": return "5A4A9C"          // IC / EC — индиго
+    case "regionalExpress": return "A3366E"   // RE — малиновый
+    case "regional":
+        return (name ?? "").hasPrefix("RE") ? "A3366E" : "C9702A"  // RB — янтарный
+    case "suburban": return "1F8A4E"          // S-Bahn — зелёный
+    case "subway": return "2364C4"            // U-Bahn — синий
+    case "tram": return "D0463B"              // трамвай — алый
+    case "bus": return "7A45A8"               // автобус — фиолетовый
+    case "ferry": return "128FA3"             // паром — бирюзовый
+    default: return "5F6673"
     }
+}
+
+func lineColor(_ line: Line?) -> Color {
+    Color(hex: paletteHex(product: line?.product, name: line?.name)) ?? .gray
+}
+
+func productColor(_ product: String?) -> Color {
+    Color(hex: paletteHex(product: product, name: nil)) ?? .gray
 }
 
 extension Color {
@@ -52,26 +79,46 @@ extension Color {
 struct LineBadge: View {
     let line: Line?
     var full: Bool = false
-
-    private var background: Color { Color(hex: line?.color) ?? productColor(line?.product) }
-    private var foreground: Color { Color(hex: line?.textColor) ?? .white }
+    var large: Bool = false
 
     var body: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: 7) {
             Image(systemName: productSymbol(line?.product))
-                .font(.caption2)
+                .font(large ? .subheadline : .caption)
             Rectangle()
-                .frame(width: 1, height: 12)
-                .opacity(0.6)
+                .frame(width: 1, height: large ? 18 : 14)
+                .opacity(0.5)
             Text((full ? line?.fullName : line?.name) ?? line?.name ?? "?")
-                .font(.footnote.weight(.semibold))
+                .font(large ? .body.weight(.semibold) : .subheadline.weight(.semibold))
                 .lineLimit(1)
         }
-        .padding(.horizontal, 7)
-        .padding(.vertical, 3)
-        .foregroundStyle(foreground)
-        .background(background, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+        .padding(.horizontal, large ? 10 : 8)
+        .padding(.vertical, large ? 6 : 4)
+        .foregroundStyle(.white)
+        .background(lineColor(line), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
         .fixedSize()
+    }
+}
+
+/// Маленький серый значок-свойство поездки (велосипед, доступность и т.п.)
+struct FeatureChip: View {
+    let icon: String
+    var crossed: Bool = false
+
+    var body: some View {
+        Image(systemName: icon)
+            .font(.subheadline)
+            .foregroundStyle(crossed ? Color.secondary : Color.primary)
+            .frame(width: 34, height: 30)
+            .background(Color(.tertiarySystemFill), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+            .overlay {
+                if crossed {
+                    Rectangle()
+                        .fill(Color.secondary)
+                        .frame(width: 26, height: 2)
+                        .rotationEffect(.degrees(-35))
+                }
+            }
     }
 }
 
@@ -91,7 +138,7 @@ struct TimeStack: View {
         return Int(actual.timeIntervalSince(planned) / 60)
     }
 
-    private var font: Font { large ? .headline : .subheadline.weight(.medium) }
+    private var font: Font { large ? .title3.weight(.semibold) : .body.weight(.medium) }
 
     var body: some View {
         VStack(alignment: alignment, spacing: 1) {
@@ -146,7 +193,9 @@ struct ProductIcons: View {
             ForEach(order.filter { products?[$0] == true }, id: \.self) { p in
                 Image(systemName: productSymbol(p))
                     .font(.caption2)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.white)
+                    .frame(width: 20, height: 18)
+                    .background(productColor(p), in: RoundedRectangle(cornerRadius: 4, style: .continuous))
             }
         }
     }
@@ -168,15 +217,16 @@ struct StationRow: View {
     var body: some View {
         HStack(spacing: 12) {
             Image(systemName: icon)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Color.secondary)
                 .frame(width: 22)
             Text(stop.displayName)
-                .foregroundStyle(.primary)
+                .foregroundStyle(Color.primary)
                 .lineLimit(1)
             Spacer(minLength: 4)
             ProductIcons(products: stop.products)
         }
         .contentShape(Rectangle())
+        .tint(Color.primary)
     }
 }
 
@@ -187,16 +237,23 @@ struct RouteRow: View {
     var body: some View {
         HStack(spacing: 12) {
             Image(systemName: icon)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Color.secondary)
                 .frame(width: 22)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(route.from.displayName).lineLimit(1)
-                Text(route.to.displayName).lineLimit(1).foregroundStyle(.secondary)
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(spacing: 6) {
+                    Circle().stroke(Color.secondary, lineWidth: 2).frame(width: 8, height: 8)
+                    Text(route.from.displayName).lineLimit(1).foregroundStyle(Color.primary)
+                }
+                HStack(spacing: 6) {
+                    Circle().fill(Color.secondary).frame(width: 8, height: 8)
+                    Text(route.to.displayName).lineLimit(1).foregroundStyle(Color.primary)
+                }
             }
-            .font(.subheadline)
             Spacer(minLength: 4)
+            Image(systemName: "chevron.right")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(Color.secondary)
         }
-        .foregroundStyle(.primary)
         .contentShape(Rectangle())
     }
 }

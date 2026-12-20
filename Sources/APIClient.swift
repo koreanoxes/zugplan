@@ -187,15 +187,29 @@ private enum Mapping {
         return Int(actual.timeIntervalSince(planned))
     }
 
-    /// В данных DELFI у части вокзалов вместо номера пути служебный код 91–99
-    /// (Bielefeld Hbf «94» = путь 4, Gütersloh «92» = путь 2). Берём последнюю цифру;
-    /// «99» — путь неизвестен. Настоящих путей 91–99 в Германии практически нет.
-    static func track(_ raw: String?) -> String? {
-        guard let t = raw?.trimmingCharacters(in: .whitespaces), !t.isEmpty else { return nil }
-        if t.count == 2, t.first == "9", let last = t.last, last.isNumber {
-            return last == "9" || last == "0" ? nil : String(last)
+    /// В DELFI у многих остановок «путь» — внутренний код площадки, а не номер.
+    /// Узнаём его так: две цифры, и первая совпадает с первой цифрой зоны в stopId
+    /// («de:05711:5500:92:94» → зона 92, код 94).
+    ///  • 9x — поезда: путь = последняя цифра (Bielefeld Hbf 94 → 4; у ICE там же так и записано);
+    ///  • 8x — Stadtbahn/U-Bahn: платформа = последняя цифра (81–84 → «Stadtbahn 1…4»);
+    ///  • 7x и прочие — автобусные стоянки без настоящего номера: не показываем.
+    /// x0 и x9 — неизвестно. Остальные значения («17», «1», «Gleis 3») — как есть.
+    static func track(_ raw: String?, stopId: String?) -> String? {
+        guard var t = raw?.trimmingCharacters(in: .whitespaces), !t.isEmpty else { return nil }
+        if t.lowercased().hasPrefix("gleis ") { t = String(t.dropFirst(6)) }
+        guard t.count == 2, t.allSatisfy(\.isNumber), let first = t.first, let last = t.last else { return t }
+
+        let parts = (stopId ?? "").split(separator: ":")
+        let area = parts.count >= 2 ? parts[parts.count - 2] : ""
+        let isInternal = area.count == 2 && area.allSatisfy(\.isNumber) && area.first == first
+        // без зоны в stopId: коды 91–98 у поездов всё равно служебные
+        guard isInternal || first == "9" else { return t }
+
+        if last == "0" || last == "9" { return nil }
+        switch first {
+        case "9", "8": return String(last)
+        default: return nil
         }
-        return t
     }
 
     static func stop(_ p: MotisPlace?) -> Stop? {
@@ -312,8 +326,8 @@ final class APIClient {
                 when: actual,
                 plannedWhen: planned ?? actual,
                 delay: Mapping.delay(actual, planned, realTime: st.realTime),
-                platform: Mapping.track(p.track),
-                plannedPlatform: Mapping.track(p.scheduledTrack),
+                platform: Mapping.track(p.track, stopId: p.stopId),
+                plannedPlatform: Mapping.track(p.scheduledTrack, stopId: p.stopId),
                 direction: arrivals ? (st.tripFrom?.name.map { "из \($0)" }) : (st.headsign ?? st.tripTo?.name),
                 line: Mapping.line(mode: st.mode, short: st.routeShortName, trip: st.tripShortName,
                                    display: st.displayName, color: st.routeColor, textColor: st.routeTextColor),
@@ -379,10 +393,10 @@ final class APIClient {
                 Stopover(stop: Mapping.stop(p),
                          arrival: p.arrival, plannedArrival: p.scheduledArrival,
                          arrivalDelay: Mapping.delay(p.arrival, p.scheduledArrival, realTime: rt),
-                         arrivalPlatform: Mapping.track(p.track),
+                         arrivalPlatform: Mapping.track(p.track, stopId: p.stopId),
                          departure: p.departure, plannedDeparture: p.scheduledDeparture,
                          departureDelay: Mapping.delay(p.departure, p.scheduledDeparture, realTime: rt),
-                         departurePlatform: Mapping.track(p.track),
+                         departurePlatform: Mapping.track(p.track, stopId: p.stopId),
                          cancelled: p.cancelled)
             }
         }
@@ -398,13 +412,13 @@ final class APIClient {
             departure: actualDep,
             plannedDeparture: plannedDep,
             departureDelay: walking ? nil : Mapping.delay(actualDep, plannedDep, realTime: rt),
-            departurePlatform: Mapping.track(l.from.track),
-            plannedDeparturePlatform: Mapping.track(l.from.scheduledTrack),
+            departurePlatform: Mapping.track(l.from.track, stopId: l.from.stopId),
+            plannedDeparturePlatform: Mapping.track(l.from.scheduledTrack, stopId: l.from.stopId),
             arrival: actualArr,
             plannedArrival: plannedArr,
             arrivalDelay: walking ? nil : Mapping.delay(actualArr, plannedArr, realTime: rt),
-            arrivalPlatform: Mapping.track(l.to.track),
-            plannedArrivalPlatform: Mapping.track(l.to.scheduledTrack),
+            arrivalPlatform: Mapping.track(l.to.track, stopId: l.to.stopId),
+            plannedArrivalPlatform: Mapping.track(l.to.scheduledTrack, stopId: l.to.stopId),
             line: walking ? nil : Mapping.line(mode: l.mode, short: l.routeShortName, trip: l.tripShortName,
                                                display: l.displayName, color: l.routeColor, textColor: l.routeTextColor),
             direction: l.headsign,

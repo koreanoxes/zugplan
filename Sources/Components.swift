@@ -130,7 +130,7 @@ struct PlatformText: View {
     var body: some View {
         if let value = actual ?? planned {
             let changed = actual != nil && planned != nil && actual != planned
-            Text("Пл. \(value)")
+            Text("Путь \(value)")
                 .font(.caption.bold())
                 .foregroundStyle(changed ? .orange : .secondary)
         }

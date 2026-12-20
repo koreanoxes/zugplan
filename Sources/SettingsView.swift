@@ -3,9 +3,25 @@ import SwiftUI
 struct SettingsView: View {
     @EnvironmentObject private var favorites: FavoritesStore
     @AppStorage(APIClient.baseURLKey) private var baseURL = ""
+    @AppStorage("appearance") private var appearance = Appearance.system.rawValue
 
     var body: some View {
         Form {
+            Section {
+                Picker("Оформление", selection: $appearance) {
+                    ForEach(Appearance.allCases) { a in
+                        Text(a.title).tag(a.rawValue)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .listRowBackground(Color.clear)
+                .listRowInsets(EdgeInsets())
+            } header: {
+                Text("Тема")
+            } footer: {
+                Text("«Системная» следует настройке iPhone.")
+            }
+
             Section {
                 TextField(APIClient.defaultBaseURL, text: $baseURL)
                     .keyboardType(.URL)
@@ -21,7 +37,7 @@ struct SettingsView: View {
             }
 
             Section("Данные") {
-                Button("Очистить недавние станции", role: .destructive) {
+                Button("Очистить недавние станции и маршруты", role: .destructive) {
                     favorites.clearRecents()
                 }
             }

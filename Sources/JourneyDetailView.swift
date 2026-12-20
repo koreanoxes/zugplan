@@ -454,7 +454,16 @@ struct TimelineRow<Left: View, Content: View>: View {
         .fixedSize(horizontal: false, vertical: true)
     }
 
+    @ViewBuilder
     private var rail: some View {
+        if dotted {
+            DottedRail(color: color)
+        } else {
+            solidRail
+        }
+    }
+
+    private var solidRail: some View {
         VStack(spacing: 0) {
             segment(visible: marker != .start)
                 .frame(height: 6)
@@ -477,10 +486,40 @@ struct TimelineRow<Left: View, Content: View>: View {
         }
     }
 
+    /// Плоские концы: круглые залезали друг на друга и на кружки станций,
+    /// и на полупрозрачной линии были видны «шарики»
     private func segment(visible: Bool) -> some View {
         VLine()
-            .stroke(visible ? color : Color.clear,
-                    style: StrokeStyle(lineWidth: 4, lineCap: .round, dash: dotted ? [0.1, 8] : []))
+            .stroke(visible ? color : Color.clear, style: StrokeStyle(lineWidth: 4, lineCap: .butt))
             .frame(width: 4)
+    }
+}
+
+/// Пунктир пешего отрезка: аккуратные колечки в начале и конце,
+/// точки между ними плавно появляются и исчезают
+private struct DottedRail: View {
+    let color: Color
+
+    var body: some View {
+        VStack(spacing: 4) {
+            Circle()
+                .strokeBorder(color, lineWidth: 2)
+                .frame(width: 10, height: 10)
+            VLine()
+                .stroke(color, style: StrokeStyle(lineWidth: 4, lineCap: .round, dash: [0.1, 9]))
+                .frame(width: 4)
+                .padding(.vertical, 4)
+                .mask(
+                    LinearGradient(stops: [.init(color: .black.opacity(0.25), location: 0),
+                                           .init(color: .black, location: 0.3),
+                                           .init(color: .black, location: 0.7),
+                                           .init(color: .black.opacity(0.25), location: 1)],
+                                   startPoint: .top, endPoint: .bottom)
+                )
+            Circle()
+                .strokeBorder(color, lineWidth: 2)
+                .frame(width: 10, height: 10)
+        }
+        .padding(.vertical, 6)
     }
 }

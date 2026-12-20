@@ -1,4 +1,4 @@
-import SwiftUI
+﻿import SwiftUI
 
 struct JourneyDetailView: View {
     let journey: Journey
@@ -20,17 +20,22 @@ struct JourneyDetailView: View {
                 summary
                 Divider()
 
-                ForEach(Array(journey.legs.enumerated()), id: \.offset) { index, leg in
-                    if leg.isWalking {
-                        WalkBand(leg: leg)
-                    } else {
-                        if let gap = transferGap(before: index) {
-                            GapBand(text: gap < 5 ? "Пересадка · мало времени" : "Пересадка",
-                                    minutes: gap, warning: gap < 5)
+                TimelineView(.periodic(from: .now, by: 30)) { ctx in
+                    VStack(spacing: 0) {
+                        ForEach(Array(journey.legs.enumerated()), id: \.offset) { index, leg in
+                            if leg.isWalking {
+                                WalkBand(leg: leg)
+                            } else {
+                                if let gap = transferGap(before: index) {
+                                    GapBand(title: "Пересадка · \(gap) мин",
+                                            subtitle: gap < 5 ? "Мало времени на пересадку" : (leg.origin?.displayName ?? ""),
+                                            icon: "arrow.triangle.swap", warning: gap < 5)
+                                }
+                                LegBlock(leg: leg, now: ctx.date)
+                            }
+                            Divider()
                         }
-                        LegBlock(leg: leg)
                     }
-                    Divider()
                 }
             }
             .padding(.bottom, 24)
@@ -123,9 +128,21 @@ struct JourneyDetailView: View {
 
 private struct LegBlock: View {
     let leg: Leg
+    var now: Date = Date()
     @State private var expanded = false
 
-    private var color: Color { lineColor(leg.line) }
+    private var baseColor: Color { lineColor(leg.line) }
+
+    /// Пройденная часть линии — насыщенная, впереди — бледная
+    private func tint(after time: Date?) -> Color {
+        guard let time else { return baseColor.opacity(0.4) }
+        return time <= now ? baseColor : baseColor.opacity(0.4)
+    }
+
+    private var depTime: Date? { leg.departure ?? leg.plannedDeparture }
+    private var arrTime: Date? { leg.arrival ?? leg.plannedArrival }
+    /// Цвет основного отрезка: насыщенный, как только поезд отправился
+    private var color: Color { tint(after: depTime) }
 
     private var intermediate: [Stopover] {
         let all = leg.stopovers ?? []
@@ -159,7 +176,21 @@ private struct LegBlock: View {
                     .padding(.top, 40)
             } content: {
                 VStack(alignment: .leading, spacing: 10) {
-                    LineBadge(line: leg.line, full: true, large: true)
+                    if let tripId = leg.tripId {
+                        NavigationLink {
+                            TripView(tripId: tripId, line: leg.line, highlight: leg.origin)
+                        } label: {
+                            HStack(spacing: 6) {
+                                LineBadge(line: leg.line, full: true, large: true)
+                                Image(systemName: "chevron.right")
+                                    .font(.footnote.weight(.bold))
+                                    .foregroundStyle(Theme.accent)
+                            }
+                        }
+                        .buttonStyle(.plain)
+                    } else {
+                        LineBadge(line: leg.line, full: true, large: true)
+                    }
                     if let d = leg.direction {
                         Text("в сторону \(d)")
                             .font(.body)
@@ -211,7 +242,7 @@ private struct LegBlock: View {
             // Промежуточные остановки
             if expanded {
                 ForEach(Array(intermediate.enumerated()), id: \.offset) { _, s in
-                    TimelineRow(marker: .stop, color: color) {
+                    TimelineRow(marker: .stop, color: tint(after: s.departure ?? s.plannedDeparture ?? s.arrival)) {
                         TimeStack(planned: s.plannedDeparture ?? s.plannedArrival,
                                   actual: s.departure ?? s.arrival,
                                   realtime: leg.realtime, cancelled: s.cancelled == true)
@@ -229,7 +260,7 @@ private struct LegBlock: View {
             }
 
             // Прибытие
-            TimelineRow(marker: .end, color: color) {
+            TimelineRow(marker: .end, color: tint(after: arrTime)) {
                 TimeStack(planned: leg.plannedArrival, actual: leg.arrival,
                           realtime: leg.realtime, cancelled: leg.isCancelled, large: true)
             } content: {
@@ -280,6 +311,7 @@ private struct LegBlock: View {
 
 private struct WalkBand: View {
     let leg: Leg
+    @Environment(\.openURL) private var openURL
 
     private var minutes: Int {
         guard let d = leg.departure ?? leg.plannedDeparture,
@@ -287,66 +319,143 @@ private struct WalkBand: View {
         return max(Int(a.timeIntervalSince(d) / 60), 1)
     }
 
+    /// Пешком в Apple Картах от точки до точки
+    private var mapsURL: URL? {
+        guard let o = leg.origin, let d = leg.destination,
+              let olat = o.latitude, let olon = o.longitude,
+              let dlat = d.latitude, let dlon = d.longitude else { return nil }
+        return URL(string: "https://maps.apple.com/?saddr=\(olat),\(olon)&daddr=\(dlat),\(dlon)&dirflg=w")
+    }
+
     var body: some View {
-        if leg.origin?.key == leg.destination?.key {
-            GapBand(text: "Пересадка", minutes: minutes)
+        if leg.origin?.key == leg.destination?.key || (leg.distance ?? 0) < 30 {
+            GapBand(title: "Пересадка · \(minutes) мин",
+                    subtitle: leg.destination?.displayName ?? "",
+                    icon: "arrow.triangle.swap")
         } else {
-            let distance = leg.distance.map { "\($0) м пешком" } ?? "Пешком"
-            GapBand(text: "\(distance) (≈\(minutes) мин)", minutes: minutes, icon: "figure.walk")
+            GapBand(title: "Пешком · \(minutes) мин",
+                    subtitle: [leg.distance.map { "\($0) м" }, leg.destination.map { "до \($0.displayName)" }]
+                        .compactMap { $0 }.joined(separator: " · "),
+                    icon: "figure.walk",
+                    action: mapsURL.map { url in { openURL(url) } })
         }
     }
 }
 
+/// Карточка между поездками: значок в кружке, заголовок, подпись, при желании — кнопка карты
 private struct GapBand: View {
-    let text: String
-    let minutes: Int
-    var icon: String = "arrow.left.arrow.right"
+    let title: String
+    let subtitle: String
+    var icon: String
     var warning: Bool = false
+    var action: (() -> Void)? = nil
+
+    private var tint: Color { warning ? .orange : Theme.accent }
 
     var body: some View {
-        TimelineRow(marker: .line, color: Theme.rail, dotted: true) {
-            Text("\(minutes) мин")
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-                .padding(.top, 18)
+        TimelineRow(marker: .line, color: Theme.rail.opacity(0.6), dotted: true) {
+            Color.clear.frame(height: 1)
         } content: {
-            Label(text, systemImage: icon)
-                .font(.body)
-                .foregroundStyle(warning ? Color.orange : Color.secondary)
-                .padding(.vertical, 18)
+            HStack(spacing: 12) {
+                Image(systemName: icon)
+                    .font(.body.weight(.semibold))
+                    .foregroundStyle(tint)
+                    .frame(width: 38, height: 38)
+                    .background(tint.opacity(0.14), in: Circle())
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title)
+                        .font(.body.weight(.semibold))
+                        .foregroundStyle(warning ? Color.orange : Color.primary)
+                    if !subtitle.isEmpty {
+                        Text(subtitle)
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(2)
+                    }
+                }
+                Spacer(minLength: 4)
+                if let action {
+                    Button(action: action) {
+                        Image(systemName: "map")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(Theme.accent)
+                            .frame(width: 34, height: 34)
+                            .background(Color(.tertiarySystemFill), in: Circle())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(12)
+            .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .strokeBorder(Color.primary.opacity(0.06), lineWidth: 1)
+            )
+            .padding(.vertical, 10)
+            .padding(.trailing, 2)
         }
-        .background(Theme.band)
     }
 }
 
-// MARK: - Полоска пропорций маршрута
+/// Пунктир между точками «откуда» и «куда» в шапке
+struct DottedConnector: View {
+    var body: some View {
+        VLine()
+            .stroke(Color.secondary.opacity(0.6), style: StrokeStyle(lineWidth: 2, lineCap: .round, dash: [0.1, 4]))
+    }
+}
 
+// MARK: - Полоска маршрута с прогрессом
+
+/// Отрезки окрашены цветом транспорта; пройденная часть — насыщенная,
+/// оставшаяся — бледная, и полоска «заполняется» по мере поездки.
 struct RouteBar: View {
     let journey: Journey
 
-    private var segments: [(Color, Double, Bool)] {
+    private struct Segment {
+        let color: Color
+        let start: Date?
+        let end: Date?
+        let seconds: Double
+        let walking: Bool
+    }
+
+    private var segments: [Segment] {
         journey.legs.map { leg in
             let start = leg.departure ?? leg.plannedDeparture
             let end = leg.arrival ?? leg.plannedArrival
             let seconds = (start != nil && end != nil) ? max(end!.timeIntervalSince(start!), 60) : 60
-            return (leg.isWalking ? Color.secondary.opacity(0.35) : lineColor(leg.line), seconds, leg.isWalking)
+            return Segment(color: leg.isWalking ? Color.secondary : lineColor(leg.line),
+                           start: start, end: end, seconds: seconds, walking: leg.isWalking)
         }
     }
 
+    private func progress(_ s: Segment, now: Date) -> Double {
+        guard let a = s.start, let b = s.end, b > a else { return 0 }
+        return min(max(now.timeIntervalSince(a) / b.timeIntervalSince(a), 0), 1)
+    }
+
     var body: some View {
-        GeometryReader { geo in
-            let total = segments.reduce(0) { $0 + $1.1 }
-            let spacing: CGFloat = 2
-            let available = max(geo.size.width - spacing * CGFloat(max(segments.count - 1, 0)), 1)
-            HStack(spacing: spacing) {
-                ForEach(Array(segments.enumerated()), id: \.offset) { _, seg in
-                    Capsule()
-                        .fill(seg.0)
-                        .frame(width: max(available * CGFloat(seg.1 / max(total, 1)), 4),
-                               height: seg.2 ? 3 : 6)
+        TimelineView(.periodic(from: .now, by: 30)) { ctx in
+            GeometryReader { geo in
+                let segs = segments
+                let total = segs.reduce(0) { $0 + $1.seconds }
+                let spacing: CGFloat = 2
+                let available = max(geo.size.width - spacing * CGFloat(max(segs.count - 1, 0)), 1)
+                HStack(spacing: spacing) {
+                    ForEach(Array(segs.enumerated()), id: \.offset) { _, seg in
+                        let w = max(available * CGFloat(seg.seconds / max(total, 1)), 4)
+                        let h: CGFloat = seg.walking ? 3 : 6
+                        ZStack(alignment: .leading) {
+                            Capsule().fill(seg.color.opacity(seg.walking ? 0.25 : 0.35))
+                            Capsule().fill(seg.color.opacity(seg.walking ? 0.6 : 1))
+                                .frame(width: w * CGFloat(progress(seg, now: ctx.date)))
+                        }
+                        .frame(width: w, height: h)
+                    }
                 }
+                .frame(maxHeight: .infinity)
             }
-            .frame(maxHeight: .infinity)
         }
         .frame(height: 8)
     }

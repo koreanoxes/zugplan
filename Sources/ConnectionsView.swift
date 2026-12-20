@@ -10,6 +10,8 @@ struct ConnectionsView: View {
     @State private var isLoading = false
     @State private var errorText: String?
     @State private var loaded = false
+    @State private var editing: EditTarget?
+    @State private var reloadTask: Task<Void, Never>?
 
     init(query: JourneyQuery) {
         _query = State(initialValue: query)
@@ -17,13 +19,59 @@ struct ConnectionsView: View {
 
     var body: some View {
         List {
+            // Шапка: станции и время можно поменять прямо здесь
             Section {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("\(query.from.displayName) → \(query.to.displayName)")
-                        .font(.headline)
-                    Text("\(query.isArrival ? "Прибытие" : "Отправление") \(query.date.ruShortDateTime)\(query.regionalOnly ? " · только региональный" : "")")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
+                HStack(spacing: 12) {
+                    VStack(spacing: 4) {
+                        Circle().stroke(Color.secondary, lineWidth: 2).frame(width: 9, height: 9)
+                        DottedConnector().frame(width: 2, height: 22)
+                        Circle().fill(Theme.accent).frame(width: 9, height: 9)
+                    }
+                    VStack(spacing: 0) {
+                        stationButton(query.from, target: .from)
+                        Divider()
+                        stationButton(query.to, target: .to)
+                    }
+                    Button {
+                        let f = query.from
+                        query.from = query.to
+                        query.to = f
+                        reload()
+                    } label: {
+                        Image(systemName: "arrow.up.arrow.down")
+                            .font(.body.weight(.semibold))
+                            .foregroundStyle(Theme.accent)
+                            .frame(width: 36, height: 36)
+                            .background(Theme.accent.opacity(0.12), in: Circle())
+                    }
+                    .buttonStyle(.borderless)
+                }
+
+                HStack(spacing: 8) {
+                    Menu {
+                        Picker("", selection: Binding(get: { query.isArrival },
+                                                      set: { query.isArrival = $0; reload() })) {
+                            Label("Отправление", systemImage: "arrow.up.right").tag(false)
+                            Label("Прибытие", systemImage: "arrow.down.right").tag(true)
+                        }
+                    } label: {
+                        HStack(spacing: 4) {
+                            Text(query.isArrival ? "Прибытие" : "Отправление")
+                            Image(systemName: "chevron.up.chevron.down").font(.caption2)
+                        }
+                        .font(.subheadline.weight(.medium))
+                    }
+                    Spacer(minLength: 4)
+                    DatePicker("", selection: Binding(get: { query.date },
+                                                      set: { query.date = $0; reloadDebounced() }))
+                        .labelsHidden()
+                        .environment(\.locale, Locale(identifier: "ru_RU"))
+                    Button("Сейчас") {
+                        query.date = Date()
+                        reload()
+                    }
+                    .font(.subheadline.weight(.semibold))
+                    .buttonStyle(.borderless)
                 }
             }
 
@@ -81,8 +129,53 @@ struct ConnectionsView: View {
                 }
             }
         }
+        .sheet(item: $editing) { target in
+            StationPickerView(title: target == .from ? "Откуда" : "Куда") { stop in
+                if target == .from { query.from = stop } else { query.to = stop }
+                reload()
+            }
+            .environmentObject(favorites)
+        }
         .refreshable { await load() }
         .task { if !loaded { await load() } }
+    }
+
+    private enum EditTarget: String, Identifiable {
+        case from, to
+        var id: String { rawValue }
+    }
+
+    private func stationButton(_ stop: Stop, target: EditTarget) -> some View {
+        Button {
+            editing = target
+        } label: {
+            HStack {
+                Text(stop.displayName)
+                    .font(.body.weight(.semibold))
+                    .foregroundStyle(Color.primary)
+                    .lineLimit(1)
+                Spacer(minLength: 4)
+            }
+            .padding(.vertical, 9)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.borderless)
+    }
+
+    private func reload() {
+        favorites.addRecentRoute(query.from, query.to)
+        reloadTask?.cancel()
+        reloadTask = Task { await load() }
+    }
+
+    /// Колёсико даты дёргает значение много раз подряд — ждём, пока пользователь остановится
+    private func reloadDebounced() {
+        reloadTask?.cancel()
+        reloadTask = Task {
+            try? await Task.sleep(for: .milliseconds(700))
+            guard !Task.isCancelled else { return }
+            await load()
+        }
     }
 
     private func pagerButton(_ title: String, icon: String, action: @escaping () async -> Void) -> some View {
@@ -101,6 +194,7 @@ struct ConnectionsView: View {
         defer { isLoading = false; loaded = true }
         do {
             let r = try await APIClient.shared.journeys(query)
+            if Task.isCancelled { return }
             journeys = r.journeys
             earlierRef = r.earlierRef
             laterRef = r.laterRef

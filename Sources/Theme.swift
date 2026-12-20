@@ -1,7 +1,11 @@
 import SwiftUI
 
 enum Theme {
-    static let accent = Color(red: 0.92, green: 0.18, blue: 0.22)
+    static let accentKey = "accentColor"
+    /// Цвет кнопок и акцентов — выбирается в настройках
+    static var accent: Color {
+        (AccentChoice(rawValue: UserDefaults.standard.integer(forKey: accentKey)) ?? .blue).color
+    }
     /// Фактическое время: вовремя / небольшая задержка
     static let onTime = Color(red: 0.50, green: 0.78, blue: 0.32)
     /// Фактическое время: задержка от 6 минут
@@ -12,6 +16,45 @@ enum Theme {
     /// Фон пешего отрезка
     static let band = Color(.tertiarySystemFill)
     static let rail = Color(.systemGray)
+}
+
+enum AccentChoice: Int, CaseIterable, Identifiable {
+    case blue, teal, green, indigo, purple, orange, red, graphite
+    var id: Int { rawValue }
+
+    var title: String {
+        switch self {
+        case .blue: return "Синий"
+        case .teal: return "Бирюзовый"
+        case .green: return "Зелёный"
+        case .indigo: return "Индиго"
+        case .purple: return "Фиолетовый"
+        case .orange: return "Оранжевый"
+        case .red: return "Красный"
+        case .graphite: return "Графит"
+        }
+    }
+
+    var color: Color {
+        switch self {
+        case .blue: return Color(red: 0.16, green: 0.47, blue: 0.96)
+        case .teal: return Color(red: 0.05, green: 0.60, blue: 0.66)
+        case .green: return Color(red: 0.15, green: 0.62, blue: 0.36)
+        case .indigo: return Color(red: 0.36, green: 0.36, blue: 0.88)
+        case .purple: return Color(red: 0.58, green: 0.32, blue: 0.86)
+        case .orange: return Color(red: 0.95, green: 0.52, blue: 0.13)
+        case .red: return Color(red: 0.92, green: 0.18, blue: 0.22)
+        case .graphite: return Color(.systemGray)
+        }
+    }
+}
+
+/// Как фото станции растворяется к центру строки
+enum PhotoCut: Int, CaseIterable, Identifiable {
+    case diagonal, soft
+    var id: Int { rawValue }
+    var title: String { self == .diagonal ? "Под углом 45°" : "Плавно" }
+    static let key = "photoCut"
 }
 
 enum Appearance: Int, CaseIterable, Identifiable {

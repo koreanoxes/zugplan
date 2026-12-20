@@ -82,6 +82,7 @@ private struct MotisStopTime: Decodable {
     var cancelled: Bool?
     var tripCancelled: Bool?
     var tripTo: MotisPlace?
+    var tripFrom: MotisPlace?
 }
 
 private struct MotisStopTimesResponse: Decodable {
@@ -277,28 +278,32 @@ final class APIClient {
 
     // MARK: - Табло отправлений
 
-    func departures(stopID: String, when: Date? = nil) async throws -> [Departure] {
+    /// Табло: отправления или (arrivals = true) прибытия
+    func departures(stopID: String, when: Date? = nil, arrivals: Bool = false) async throws -> [Departure] {
         var q: [URLQueryItem] = [
             .init(name: "stopId", value: stopID),
             .init(name: "n", value: "50"),
             .init(name: "language", value: "de"),
         ]
+        if arrivals { q.append(.init(name: "arriveBy", value: "true")) }
         if let when { q.append(.init(name: "time", value: DateParsing.string(from: when))) }
         let r: MotisStopTimesResponse = try await get("/api/v5/stoptimes", q)
 
         return r.stopTimes.compactMap { st -> Departure? in
             let p = st.place
-            // конечная остановка рейса — это прибытие, а не отправление
-            guard p.scheduledDeparture != nil || p.departure != nil else { return nil }
+            let actual = arrivals ? p.arrival : p.departure
+            let planned = arrivals ? p.scheduledArrival : p.scheduledDeparture
+            // на табло отправлений нет конечных, на табло прибытий — начальных остановок
+            guard planned != nil || actual != nil else { return nil }
             let cancelled = st.cancelled == true || st.tripCancelled == true || p.cancelled == true
             return Departure(
                 tripId: st.tripId,
-                when: p.departure,
-                plannedWhen: p.scheduledDeparture ?? p.departure,
-                delay: Mapping.delay(p.departure, p.scheduledDeparture, realTime: st.realTime),
+                when: actual,
+                plannedWhen: planned ?? actual,
+                delay: Mapping.delay(actual, planned, realTime: st.realTime),
                 platform: p.track,
                 plannedPlatform: p.scheduledTrack,
-                direction: st.headsign ?? st.tripTo?.name,
+                direction: arrivals ? (st.tripFrom?.name.map { "из \($0)" }) : (st.headsign ?? st.tripTo?.name),
                 line: Mapping.line(mode: st.mode, short: st.routeShortName, trip: st.tripShortName,
                                    display: st.displayName, color: st.routeColor, textColor: st.routeTextColor),
                 cancelled: cancelled,
@@ -306,6 +311,19 @@ final class APIClient {
                 realtime: st.realTime == true
             )
         }
+    }
+
+    // MARK: - Весь рейс (все остановки поезда / автобуса)
+
+    func trip(id: String) async throws -> Leg {
+        let r: MotisItinerary = try await get("/api/v5/trip", [
+            .init(name: "tripId", value: id),
+            .init(name: "language", value: "de"),
+        ])
+        guard let leg = r.legs.first(where: { $0.tripId != nil }) ?? r.legs.first else {
+            throw APIError(message: "Рейс не найден")
+        }
+        return Self.makeLeg(leg)
     }
 
     // MARK: - Поиск маршрутов

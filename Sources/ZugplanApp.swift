@@ -6,13 +6,16 @@ struct ZugplanApp: App {
     @StateObject private var appState = AppState()
     @AppStorage("appearance") private var appearance = Appearance.system.rawValue
     @AppStorage("textSize") private var textSize = TextSize.compact.rawValue
+    @AppStorage(Theme.accentKey) private var accent = AccentChoice.blue.rawValue
 
     var body: some Scene {
         WindowGroup {
             RootView()
                 .environmentObject(favorites)
                 .environmentObject(appState)
-                .tint(Theme.accent)
+                .tint((AccentChoice(rawValue: accent) ?? .blue).color)
+                // пересобрать интерфейс, чтобы новый цвет применился везде
+                .id(accent)
                 .dynamicTypeSize((TextSize(rawValue: textSize) ?? .compact).range)
                 .preferredColorScheme(Appearance(rawValue: appearance)?.scheme)
         }

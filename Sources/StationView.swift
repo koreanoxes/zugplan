@@ -14,6 +14,7 @@ struct StationView: View {
     @State private var errorText: String?
     @State private var lastUpdate: Date?
     @State private var showMap = false
+    @State private var arrivals = false
 
     private var coordinate: CLLocationCoordinate2D? {
         guard let lat = stop.latitude, let lon = stop.longitude else { return nil }
@@ -25,10 +26,26 @@ struct StationView: View {
             StationPhotoHeader(stop: stop)
                 .listRowInsets(EdgeInsets())
                 .listRowSeparator(.hidden)
+            Picker("", selection: $arrivals) {
+                Text("Отправление").tag(false)
+                Text("Прибытие").tag(true)
+            }
+            .pickerStyle(.segmented)
+            .listRowSeparator(.hidden)
             if let errorText {
                 ErrorRow(text: errorText)
             }
-            ForEach(departures) { DepartureRow(departure: $0) }
+            ForEach(departures) { dep in
+                if let tripId = dep.tripId {
+                    NavigationLink {
+                        TripView(tripId: tripId, line: dep.line, highlight: stop)
+                    } label: {
+                        DepartureRow(departure: dep)
+                    }
+                } else {
+                    DepartureRow(departure: dep)
+                }
+            }
             if let lastUpdate {
                 Text("Обновлено в \(lastUpdate.hm)")
                     .font(.caption)
@@ -42,8 +59,8 @@ struct StationView: View {
             if isLoading && departures.isEmpty {
                 ProgressView()
             } else if lastUpdate != nil && departures.isEmpty && errorText == nil {
-                ContentUnavailableView("Нет отправлений", systemImage: "clock",
-                                       description: Text("Ближайших отправлений не найдено."))
+                ContentUnavailableView(arrivals ? "Нет прибытий" : "Нет отправлений", systemImage: "clock",
+                                       description: Text("Ближайших рейсов не найдено."))
             }
         }
         .navigationTitle(stop.displayName)
@@ -74,7 +91,8 @@ struct StationView: View {
         }
         .sheet(isPresented: $showMap) { mapSheet }
         .refreshable { await load() }
-        .task {
+        .task(id: arrivals) {
+            departures = []
             while !Task.isCancelled {
                 await load()
                 try? await Task.sleep(for: .seconds(60))
@@ -115,7 +133,9 @@ struct StationView: View {
         isLoading = true
         defer { isLoading = false }
         do {
-            departures = try await APIClient.shared.departures(stopID: id)
+            let list = try await APIClient.shared.departures(stopID: id, arrivals: arrivals)
+            if Task.isCancelled { return }
+            departures = list
             errorText = nil
             lastUpdate = Date()
         } catch {

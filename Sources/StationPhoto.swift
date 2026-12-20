@@ -106,11 +106,34 @@ struct FadedStationPhoto: View {
     let stop: Stop?
     /// true — фото у левого края, false — у правого
     let leading: Bool
+    /// Задано — фото целиком, без среза, с такой непрозрачностью (для плиток)
+    var strength: Double? = nil
 
     @AppStorage(PhotoSettings.enabledKey) private var enabled = true
     @AppStorage(PhotoSettings.wifiOnlyKey) private var wifiOnly = false
     @Environment(\.colorScheme) private var scheme
+    @AppStorage(PhotoCut.key) private var cut = PhotoCut.diagonal.rawValue
     @State private var photo: StationPhotoResult?
+
+    /// Фото занимает только внешнюю часть своей половины, к центру не доходит
+    @ViewBuilder
+    private func mask(size: CGSize) -> some View {
+        let fadeDir: (UnitPoint, UnitPoint) = leading ? (.leading, .trailing) : (.trailing, .leading)
+        if strength != nil {
+            Rectangle()
+        } else if PhotoCut(rawValue: cut) == .soft {
+            LinearGradient(stops: [.init(color: .black, location: 0),
+                                   .init(color: .black.opacity(0.7), location: 0.3),
+                                   .init(color: .clear, location: 0.7)],
+                           startPoint: fadeDir.0, endPoint: fadeDir.1)
+        } else {
+            // срез под 45°: смещение по горизонтали равно высоте
+            DiagonalCut(leading: leading, topWidth: min(size.width * 0.72, size.height + size.width * 0.3))
+                .fill(LinearGradient(colors: [.black, .black.opacity(0.55)],
+                                     startPoint: fadeDir.0, endPoint: fadeDir.1))
+                .blur(radius: 1.5)
+        }
+    }
 
     var body: some View {
         GeometryReader { geo in
@@ -120,12 +143,8 @@ struct FadedStationPhoto: View {
                     .scaledToFill()
                     .frame(width: geo.size.width, height: geo.size.height)
                     .clipped()
-                    .mask(
-                        LinearGradient(colors: [.black, .black.opacity(0.6), .clear],
-                                       startPoint: leading ? .leading : .trailing,
-                                       endPoint: leading ? .trailing : .leading)
-                    )
-                    .opacity(scheme == .dark ? 0.45 : 0.3)
+                    .mask { mask(size: geo.size) }
+                    .opacity(strength ?? (scheme == .dark ? 0.5 : 0.35))
                     .transition(.opacity)
             }
         }
@@ -135,6 +154,33 @@ struct FadedStationPhoto: View {
             let result = await StationPhotos.shared.photo(for: stop, allowCellular: !wifiOnly)
             withAnimation(.easeOut(duration: 0.3)) { photo = result }
         }
+    }
+}
+
+/// Трапеция со скошенным под 45° внутренним краем
+struct DiagonalCut: Shape {
+    let leading: Bool
+    /// Ширина по верхнему краю (по нижнему — на высоту меньше)
+    let topWidth: CGFloat
+
+    func path(in rect: CGRect) -> Path {
+        let top = min(topWidth, rect.width)
+        let bottom = max(top - rect.height, 0)
+        var p = Path()
+        if leading {
+            p.move(to: CGPoint(x: rect.minX, y: rect.minY))
+            p.addLine(to: CGPoint(x: rect.minX + top, y: rect.minY))
+            p.addLine(to: CGPoint(x: rect.minX + bottom, y: rect.maxY))
+            p.addLine(to: CGPoint(x: rect.minX, y: rect.maxY))
+        } else {
+            // зеркально: скос идёт параллельно левому («/» слева и «/» справа)
+            p.move(to: CGPoint(x: rect.maxX, y: rect.minY))
+            p.addLine(to: CGPoint(x: rect.maxX - bottom, y: rect.minY))
+            p.addLine(to: CGPoint(x: rect.maxX - top, y: rect.maxY))
+            p.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY))
+        }
+        p.closeSubpath()
+        return p
     }
 }
 

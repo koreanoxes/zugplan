@@ -7,6 +7,8 @@ struct SettingsView: View {
     @AppStorage("textSize") private var textSize = TextSize.compact.rawValue
     @AppStorage(PhotoSettings.enabledKey) private var photosEnabled = true
     @AppStorage(PhotoSettings.wifiOnlyKey) private var photosWifiOnly = false
+    @AppStorage(Theme.accentKey) private var accent = AccentChoice.blue.rawValue
+    @AppStorage(PhotoCut.key) private var photoCut = PhotoCut.diagonal.rawValue
 
     var body: some View {
         Form {
@@ -25,6 +27,30 @@ struct SettingsView: View {
                 Text("«Системная» следует настройке iPhone.")
             }
 
+            Section("Цвет кнопок") {
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 8), spacing: 10) {
+                    ForEach(AccentChoice.allCases) { c in
+                        Button {
+                            accent = c.rawValue
+                        } label: {
+                            Circle()
+                                .fill(c.color)
+                                .frame(width: 30, height: 30)
+                                .overlay {
+                                    if accent == c.rawValue {
+                                        Image(systemName: "checkmark")
+                                            .font(.caption.weight(.bold))
+                                            .foregroundStyle(.white)
+                                    }
+                                }
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(c.title)
+                    }
+                }
+                .padding(.vertical, 4)
+            }
+
             Section("Размер текста") {
                 Picker("Размер текста", selection: $textSize) {
                     ForEach(TextSize.allCases) { s in
@@ -40,10 +66,14 @@ struct SettingsView: View {
                 Toggle("Показывать фото станций", isOn: $photosEnabled)
                 Toggle("Только по Wi-Fi", isOn: $photosWifiOnly)
                     .disabled(!photosEnabled)
+                Picker("Край фото в поездках", selection: $photoCut) {
+                    ForEach(PhotoCut.allCases) { c in Text(c.title).tag(c.rawValue) }
+                }
+                .disabled(!photosEnabled)
             } header: {
                 Text("Фото станций")
             } footer: {
-                Text("Фото из Википедии, ~100 КБ на станцию. Загружаются только при открытии табло станции.")
+                Text("Фото из Википедии, ~100 КБ на станцию, загружаются один раз и хранятся в памяти.")
             }
 
             Section {

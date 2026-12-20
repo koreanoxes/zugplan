@@ -187,6 +187,17 @@ private enum Mapping {
         return Int(actual.timeIntervalSince(planned))
     }
 
+    /// В данных DELFI у части вокзалов вместо номера пути служебный код 91–99
+    /// (Bielefeld Hbf «94» = путь 4, Gütersloh «92» = путь 2). Берём последнюю цифру;
+    /// «99» — путь неизвестен. Настоящих путей 91–99 в Германии практически нет.
+    static func track(_ raw: String?) -> String? {
+        guard let t = raw?.trimmingCharacters(in: .whitespaces), !t.isEmpty else { return nil }
+        if t.count == 2, t.first == "9", let last = t.last, last.isNumber {
+            return last == "9" || last == "0" ? nil : String(last)
+        }
+        return t
+    }
+
     static func stop(_ p: MotisPlace?) -> Stop? {
         guard let p else { return nil }
         return Stop(id: p.stopId, name: p.name, latitude: p.lat, longitude: p.lon, products: nil)
@@ -301,8 +312,8 @@ final class APIClient {
                 when: actual,
                 plannedWhen: planned ?? actual,
                 delay: Mapping.delay(actual, planned, realTime: st.realTime),
-                platform: p.track,
-                plannedPlatform: p.scheduledTrack,
+                platform: Mapping.track(p.track),
+                plannedPlatform: Mapping.track(p.scheduledTrack),
                 direction: arrivals ? (st.tripFrom?.name.map { "из \($0)" }) : (st.headsign ?? st.tripTo?.name),
                 line: Mapping.line(mode: st.mode, short: st.routeShortName, trip: st.tripShortName,
                                    display: st.displayName, color: st.routeColor, textColor: st.routeTextColor),
@@ -368,10 +379,10 @@ final class APIClient {
                 Stopover(stop: Mapping.stop(p),
                          arrival: p.arrival, plannedArrival: p.scheduledArrival,
                          arrivalDelay: Mapping.delay(p.arrival, p.scheduledArrival, realTime: rt),
-                         arrivalPlatform: p.track,
+                         arrivalPlatform: Mapping.track(p.track),
                          departure: p.departure, plannedDeparture: p.scheduledDeparture,
                          departureDelay: Mapping.delay(p.departure, p.scheduledDeparture, realTime: rt),
-                         departurePlatform: p.track,
+                         departurePlatform: Mapping.track(p.track),
                          cancelled: p.cancelled)
             }
         }
@@ -387,13 +398,13 @@ final class APIClient {
             departure: actualDep,
             plannedDeparture: plannedDep,
             departureDelay: walking ? nil : Mapping.delay(actualDep, plannedDep, realTime: rt),
-            departurePlatform: l.from.track,
-            plannedDeparturePlatform: l.from.scheduledTrack,
+            departurePlatform: Mapping.track(l.from.track),
+            plannedDeparturePlatform: Mapping.track(l.from.scheduledTrack),
             arrival: actualArr,
             plannedArrival: plannedArr,
             arrivalDelay: walking ? nil : Mapping.delay(actualArr, plannedArr, realTime: rt),
-            arrivalPlatform: l.to.track,
-            plannedArrivalPlatform: l.to.scheduledTrack,
+            arrivalPlatform: Mapping.track(l.to.track),
+            plannedArrivalPlatform: Mapping.track(l.to.scheduledTrack),
             line: walking ? nil : Mapping.line(mode: l.mode, short: l.routeShortName, trip: l.tripShortName,
                                                display: l.displayName, color: l.routeColor, textColor: l.routeTextColor),
             direction: l.headsign,

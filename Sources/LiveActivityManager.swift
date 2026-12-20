@@ -22,7 +22,8 @@ enum LiveActivityManager {
 
         let attributes = TripActivityAttributes(
             lineName: first.line?.name ?? "",
-            lineColor: first.line?.color,
+            // та же палитра, что и в приложении, а не случайный цвет перевозчика
+            lineColor: paletteHex(product: first.line?.product, name: first.line?.name),
             product: first.line?.product ?? "",
             direction: first.direction ?? "",
             fromName: first.origin?.displayName ?? "",

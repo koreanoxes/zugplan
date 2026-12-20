@@ -23,7 +23,7 @@ struct RootView: View {
     var body: some View {
         TabView(selection: $app.tab) {
             NavigationStack { HomeView() }
-                .tabItem { Label("Главная", systemImage: "house.fill") }
+                .tabItem { Label("Поиск", systemImage: "magnifyingglass") }
                 .tag(AppTab.home)
 
             NavigationStack { BoardView() }
@@ -31,7 +31,7 @@ struct RootView: View {
                 .tag(AppTab.board)
 
             NavigationStack { SavedView() }
-                .tabItem { Label("Сохранённое", systemImage: "heart.fill") }
+                .tabItem { Label("Сохранённое", systemImage: "bookmark.fill") }
                 .tag(AppTab.saved)
 
             NavigationStack { SettingsView() }

@@ -15,10 +15,8 @@ struct SavedView: View {
                             activeQuery = JourneyQuery(from: route.from, to: route.to, date: Date(),
                                                        isArrival: false, regionalOnly: false)
                         } label: {
-                            RouteRow(route: route, icon: "heart.fill")
-                                .padding(.horizontal, -12)
+                            RouteRow(route: route, icon: "bookmark.fill")
                         }
-                        .buttonStyle(.plain)
                     }
                     .onDelete { favorites.removeSavedRoutes(at: $0) }
                 }
@@ -30,10 +28,8 @@ struct SavedView: View {
                         Button {
                             selectedStop = stop
                         } label: {
-                            StationRow(stop: stop, icon: "heart.fill")
-                                .padding(.horizontal, -10)
+                            StationRow(stop: stop, icon: "bookmark.fill")
                         }
-                        .buttonStyle(.plain)
                     }
                     .onDelete { favorites.removeFavorites(at: $0) }
                 }
@@ -41,8 +37,8 @@ struct SavedView: View {
         }
         .overlay {
             if favorites.savedRoutes.isEmpty && favorites.stops.isEmpty {
-                ContentUnavailableView("Пока пусто", systemImage: "heart",
-                                       description: Text("Нажмите ♥ на экране поездок или станции, чтобы сохранить."))
+                ContentUnavailableView("Пока пусто", systemImage: "bookmark",
+                                       description: Text("Нажмите закладку в списке поездок или на табло станции."))
             }
         }
         .navigationTitle("Сохранённое")

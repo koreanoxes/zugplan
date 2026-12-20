@@ -15,7 +15,10 @@ struct Stop: Codable, Hashable {
 }
 
 struct Line: Hashable {
+    /// Короткое имя: «RE6», «ICE 847», «S6», «780»
     var name: String?
+    /// Полное имя с номером рейса: «RE6 (89715)»
+    var fullName: String?
     var product: String?
     /// Цвет линии от перевозчика, hex без '#'
     var color: String?
@@ -42,6 +45,8 @@ struct Departure: Identifiable {
     var line: Line?
     var cancelled: Bool?
     var remarks: [Remark]?
+    /// Есть ли онлайн-данные (задержки, фактический путь)
+    var realtime: Bool = false
 
     var id: String { (tripId ?? "\(line?.name ?? "")-\(direction ?? "")") + "\(plannedWhen?.timeIntervalSince1970 ?? 0)" }
 }
@@ -88,6 +93,7 @@ struct Leg: Identifiable {
     var cancelled: Bool?
     var stopovers: [Stopover]?
     var remarks: [Remark]?
+    var realtime: Bool = false
 
     var id: String {
         (tripId ?? "walk-\(origin?.key ?? "")-\(destination?.key ?? "")")
@@ -107,6 +113,7 @@ struct Journey: Identifiable {
     var rideLegs: [Leg] { legs.filter { !$0.isWalking } }
     var changes: Int { max(rideLegs.count - 1, 0) }
     var isCancelled: Bool { legs.contains { $0.isCancelled } }
+    var realtime: Bool { legs.contains { $0.realtime } }
 
     var plannedDeparture: Date? { legs.first?.plannedDeparture }
     var departure: Date? { legs.first?.departure }

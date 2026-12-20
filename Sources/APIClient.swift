@@ -155,15 +155,27 @@ private enum Mapping {
         return dict
     }
 
-    /// "ICE" + "123" → "ICE 123"; "RE4" → "RE4"
-    static func lineName(short: String?, trip: String?, display: String?) -> String? {
-        if let short, !short.isEmpty {
-            if let trip, !trip.isEmpty, short.allSatisfy(\.isLetter) {
-                return "\(short) \(trip)"
+    /// Поезда: displayName («ICE 847», «RE6 (89715)» → «RE6»).
+    /// Автобусы, трамваи, метро: номер линии («780», «U79»).
+    static func line(mode: String?, short: String?, trip: String?, display: String?,
+                     color: String?, textColor: String?) -> Line {
+        let isRail = mode.map { $0.contains("RAIL") || $0 == "LONG_DISTANCE" } ?? false
+        let disp = display.flatMap { $0.isEmpty ? nil : $0 }
+        let shortName = short.flatMap { $0.isEmpty ? nil : $0 }
+        var name: String?
+        if isRail, let disp {
+            name = disp.components(separatedBy: " (").first
+        } else if let shortName {
+            if let trip, !trip.isEmpty, shortName.allSatisfy(\.isLetter) {
+                name = "\(shortName) \(trip)"
+            } else {
+                name = shortName
             }
-            return short
+        } else {
+            name = disp
         }
-        return display
+        return Line(name: name, fullName: disp ?? name, product: product(mode),
+                    color: color, textColor: textColor)
     }
 
     static func delay(_ actual: Date?, _ planned: Date?, realTime: Bool?) -> Int? {
@@ -284,11 +296,11 @@ final class APIClient {
                 platform: p.track,
                 plannedPlatform: p.scheduledTrack,
                 direction: st.headsign ?? st.tripTo?.name,
-                line: Line(name: Mapping.lineName(short: st.routeShortName, trip: st.tripShortName, display: st.displayName),
-                           product: Mapping.product(st.mode),
-                           color: st.routeColor, textColor: st.routeTextColor),
+                line: Mapping.line(mode: st.mode, short: st.routeShortName, trip: st.tripShortName,
+                                   display: st.displayName, color: st.routeColor, textColor: st.routeTextColor),
                 cancelled: cancelled,
-                remarks: Mapping.remarks(p.alerts)
+                remarks: Mapping.remarks(p.alerts),
+                realtime: st.realTime == true
             )
         }
     }
@@ -361,15 +373,15 @@ final class APIClient {
             arrivalDelay: walking ? nil : Mapping.delay(actualArr, plannedArr, realTime: rt),
             arrivalPlatform: l.to.track,
             plannedArrivalPlatform: l.to.scheduledTrack,
-            line: walking ? nil : Line(name: Mapping.lineName(short: l.routeShortName, trip: l.tripShortName, display: l.displayName),
-                                       product: Mapping.product(l.mode),
-                                       color: l.routeColor, textColor: l.routeTextColor),
+            line: walking ? nil : Mapping.line(mode: l.mode, short: l.routeShortName, trip: l.tripShortName,
+                                               display: l.displayName, color: l.routeColor, textColor: l.routeTextColor),
             direction: l.headsign,
             walking: walking,
             distance: l.distance.map { Int($0) },
             cancelled: l.cancelled,
             stopovers: stopovers,
-            remarks: Mapping.remarks(l.alerts)
+            remarks: Mapping.remarks(l.alerts),
+            realtime: rt == true
         )
     }
 }

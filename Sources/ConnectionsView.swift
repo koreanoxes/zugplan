@@ -1,40 +1,9 @@
 import SwiftUI
 
-enum ConnectionFilter: String, CaseIterable, Identifiable {
-    case all = "Все"
-    case longDistance = "ICE / IC"
-    case regional = "Регионал"
-    case bus = "Автобус"
-
-    var id: String { rawValue }
-
-    var icon: String {
-        switch self {
-        case .all: return "tram.fill"
-        case .longDistance: return "train.side.front.car"
-        case .regional: return "train.side.middle.car"
-        case .bus: return "bus.fill"
-        }
-    }
-
-    func matches(_ journey: Journey) -> Bool {
-        switch self {
-        case .all, .regional:
-            return true
-        case .longDistance:
-            return journey.rideLegs.contains { $0.line?.product == "nationalExpress" || $0.line?.product == "national" }
-        case .bus:
-            return journey.rideLegs.contains { $0.line?.product == "bus" }
-        }
-    }
-}
-
 struct ConnectionsView: View {
     @EnvironmentObject private var favorites: FavoritesStore
-    @Environment(\.dismiss) private var dismiss
 
     @State private var query: JourneyQuery
-    @State private var filter: ConnectionFilter
     @State private var journeys: [Journey] = []
     @State private var earlierRef: String?
     @State private var laterRef: String?
@@ -44,146 +13,85 @@ struct ConnectionsView: View {
 
     init(query: JourneyQuery) {
         _query = State(initialValue: query)
-        _filter = State(initialValue: query.regionalOnly ? .regional : .all)
     }
 
-    private var visible: [Journey] { journeys.filter { filter.matches($0) } }
-
     var body: some View {
-        ScrollView {
-            LazyVStack(spacing: 12) {
-                headerCard
-                filterChips
-
-                if earlierRef != nil && !journeys.isEmpty {
-                    pagerButton("Раньше", icon: "chevron.up") { await loadMore(earlier: true) }
+        List {
+            Section {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("\(query.from.displayName) → \(query.to.displayName)")
+                        .font(.headline)
+                    Text("\(query.isArrival ? "Прибытие" : "Отправление") \(query.date.formatted(date: .abbreviated, time: .shortened))\(query.regionalOnly ? " · только региональный" : "")")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
                 }
+            }
 
-                ForEach(visible) { journey in
+            Section {
+                if earlierRef != nil && !journeys.isEmpty {
+                    pagerButton("Раньше") { await loadMore(earlier: true) }
+                }
+                ForEach(journeys) { journey in
                     NavigationLink {
                         JourneyDetailView(journey: journey)
                     } label: {
-                        ConnectionCard(journey: journey)
+                        ConnectionRow(journey: journey)
                     }
-                    .buttonStyle(.plain)
                 }
-
-                if loaded && visible.isEmpty && !journeys.isEmpty {
-                    Text("Среди загруженных поездок нет подходящих под фильтр. Попробуйте «Позже».")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                        .multilineTextAlignment(.center)
-                        .padding()
-                }
-
                 if laterRef != nil && !journeys.isEmpty {
-                    pagerButton("Позже", icon: "chevron.down") { await loadMore(earlier: false) }
-                }
-
-                if let errorText {
-                    ErrorRow(text: errorText)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .card()
+                    pagerButton("Позже") { await loadMore(earlier: false) }
                 }
             }
-            .padding(16)
+
+            if let errorText {
+                Section { ErrorRow(text: errorText) }
+            }
         }
-        .background(Theme.page)
         .overlay {
             if isLoading && journeys.isEmpty {
-                ProgressView("Ищем маршруты…")
+                ProgressView()
             } else if loaded && journeys.isEmpty && errorText == nil {
-                ContentUnavailableView("Маршрутов нет", systemImage: "tram",
-                                       description: Text("Попробуйте другое время или станции."))
+                ContentUnavailableView("Нет поездок", systemImage: "tram",
+                                       description: Text("Попробуйте другое время."))
             }
         }
         .navigationTitle("Поездки")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
+            ToolbarItemGroup(placement: .topBarTrailing) {
+                Menu {
+                    Toggle("Только региональный транспорт", isOn: Binding(
+                        get: { query.regionalOnly },
+                        set: { newValue in
+                            query.regionalOnly = newValue
+                            Task { await load() }
+                        }))
+                } label: {
+                    Image(systemName: query.regionalOnly
+                          ? "line.3.horizontal.decrease.circle.fill"
+                          : "line.3.horizontal.decrease.circle")
+                }
                 Button {
                     favorites.toggleSavedRoute(query.from, query.to)
                 } label: {
-                    Image(systemName: favorites.isSavedRoute(query.from, query.to) ? "heart.fill" : "heart")
+                    Image(systemName: favorites.isSavedRoute(query.from, query.to) ? "bookmark.fill" : "bookmark")
                 }
             }
         }
         .refreshable { await load() }
         .task { if !loaded { await load() } }
-        .onChange(of: filter) { _, newValue in
-            let wantRegional = newValue == .regional
-            if wantRegional != query.regionalOnly {
-                query.regionalOnly = wantRegional
-                Task { await load() }
-            }
-        }
     }
 
-    // MARK: Шапка и фильтры
-
-    private var headerCard: some View {
-        HStack(alignment: .center, spacing: 12) {
-            VStack(alignment: .leading, spacing: 4) {
-                HStack(spacing: 6) {
-                    Text(query.from.displayName)
-                    Image(systemName: "arrow.right").font(.caption.bold())
-                    Text(query.to.displayName)
-                }
-                .font(.headline)
-                .lineLimit(1)
-                Text("\(query.isArrival ? "Прибытие" : "Отправление") · \(query.date.formatted(date: .abbreviated, time: .shortened))")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-            }
-            Spacer(minLength: 0)
-            Button { dismiss() } label: {
-                Label("Изменить", systemImage: "pencil")
-                    .font(.subheadline.weight(.semibold))
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 6)
-                    .background(Theme.accent.opacity(0.12), in: Capsule())
-            }
-        }
-        .card()
-    }
-
-    private var filterChips: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
-                ForEach(ConnectionFilter.allCases) { f in
-                    Button {
-                        filter = f
-                    } label: {
-                        Label(f.rawValue, systemImage: f.icon)
-                            .font(.subheadline.weight(.semibold))
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 8)
-                            .foregroundStyle(filter == f ? Color.white : Color.primary)
-                            .background(filter == f ? Theme.accent : Theme.card, in: Capsule())
-                    }
-                    .buttonStyle(.plain)
-                }
-            }
-            .padding(.vertical, 2)
-        }
-    }
-
-    private func pagerButton(_ title: String, icon: String, action: @escaping () async -> Void) -> some View {
+    private func pagerButton(_ title: String, action: @escaping () async -> Void) -> some View {
         Button {
             Task { await action() }
         } label: {
-            Label(title, systemImage: icon)
+            Text(title)
                 .font(.subheadline.weight(.semibold))
                 .frame(maxWidth: .infinity)
-                .padding(.vertical, 10)
-                .background(Theme.card, in: Capsule())
         }
-        .buttonStyle(.plain)
-        .foregroundStyle(Theme.accent)
         .disabled(isLoading)
     }
-
-    // MARK: Загрузка
 
     private func load() async {
         isLoading = true
@@ -225,100 +133,66 @@ struct ConnectionsView: View {
     }
 }
 
-// MARK: - Карточка поездки
-
-struct ConnectionCard: View {
+/// Одна строка в списке поездок
+struct ConnectionRow: View {
     let journey: Journey
 
-    private var firstRide: Leg? { journey.rideLegs.first }
-
-    private var productsText: String {
-        var names: [String] = []
-        for leg in journey.rideLegs {
-            if let n = productShortName(leg.line?.product), !names.contains(n) { names.append(n) }
-        }
-        return names.isEmpty ? "—" : names.joined(separator: " + ")
-    }
+    private var first: Leg? { journey.rideLegs.first }
+    private var last: Leg? { journey.rideLegs.last }
 
     private var hasWarnings: Bool {
         journey.legs.contains { ($0.remarks ?? []).contains(where: \.isImportant) }
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 6) {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .top, spacing: 6) {
+                TimeStack(planned: first?.plannedDeparture ?? journey.plannedDeparture,
+                          actual: first?.departure ?? journey.departure,
+                          realtime: first?.realtime ?? false,
+                          cancelled: journey.isCancelled, large: true)
+                Text("–").font(.title3.weight(.bold))
+                TimeStack(planned: last?.plannedArrival ?? journey.plannedArrival,
+                          actual: last?.arrival ?? journey.arrival,
+                          realtime: last?.realtime ?? false,
+                          cancelled: journey.isCancelled, large: true)
+                Spacer(minLength: 6)
+                VStack(alignment: .trailing, spacing: 2) {
+                    Text(durationText(journey.duration))
+                        .font(.subheadline)
+                    Text(journey.changes == 0 ? "без пересадок" : "пересадок: \(journey.changes)")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+
+            HStack(spacing: 4) {
                 ForEach(Array(journey.rideLegs.prefix(3))) { leg in
-                    LineBadge(line: leg.line).fixedSize()
+                    LineBadge(line: leg.line)
                 }
                 if journey.rideLegs.count > 3 {
                     Text("+\(journey.rideLegs.count - 3)")
-                        .font(.caption.bold())
+                        .font(.caption.weight(.semibold))
                         .foregroundStyle(.secondary)
                 }
                 Spacer(minLength: 4)
-                StatusPill(status: .forJourney(journey))
-            }
-
-            HStack(alignment: .top, spacing: 10) {
-                VStack(alignment: .leading, spacing: 2) {
-                    BigTime(planned: journey.rideLegs.first?.plannedDeparture ?? journey.plannedDeparture,
-                            actual: journey.rideLegs.first?.departure ?? journey.departure,
-                            delay: journey.rideLegs.first?.departureDelay,
-                            cancelled: journey.isCancelled)
-                    Text(journey.legs.first?.origin?.displayName ?? "")
-                        .font(.footnote)
+                if let p = first?.departurePlatform ?? first?.plannedDeparturePlatform {
+                    Text("Пл. \(p)")
+                        .font(.caption)
                         .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                }
-                VStack(spacing: 4) {
-                    RouteLine()
-                    Text(durationText(journey.duration))
-                        .font(.footnote.weight(.medium))
-                        .foregroundStyle(.secondary)
-                }
-                .frame(maxWidth: .infinity)
-                .padding(.top, 12)
-                VStack(alignment: .trailing, spacing: 2) {
-                    BigTime(planned: journey.rideLegs.last?.plannedArrival ?? journey.plannedArrival,
-                            actual: journey.rideLegs.last?.arrival ?? journey.arrival,
-                            delay: journey.rideLegs.last?.arrivalDelay,
-                            cancelled: journey.isCancelled,
-                            alignment: .trailing)
-                    Text(journey.legs.last?.destination?.displayName ?? "")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
                 }
             }
 
-            HStack {
-                InfoChip(icon: "signpost.right.fill",
-                         text: "Путь \(firstRide?.departurePlatform ?? firstRide?.plannedDeparturePlatform ?? "—")")
-                Spacer(minLength: 4)
-                InfoChip(icon: "arrow.left.arrow.right",
-                         text: journey.changes == 0 ? "без пересадок" : "пересадок: \(journey.changes)")
-                Spacer(minLength: 4)
-                InfoChip(icon: "tram.fill", text: productsText)
-            }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 8)
-            .background(Theme.field, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-
-            HStack {
-                if hasWarnings {
-                    Label("Есть сообщения о сбоях", systemImage: "exclamationmark.bubble.fill")
-                        .font(.caption.weight(.medium))
-                        .foregroundStyle(.orange)
-                }
-                Spacer()
-                HStack(spacing: 4) {
-                    Text("Маршрут и остановки")
-                    Image(systemName: "chevron.right")
-                }
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(Theme.accent)
+            if journey.isCancelled {
+                Text("Поездка невозможна: рейс отменён")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(Theme.late)
+            } else if hasWarnings {
+                Label("Есть сообщения о сбоях", systemImage: "exclamationmark.circle.fill")
+                    .font(.caption)
+                    .foregroundStyle(.orange)
             }
         }
-        .card()
+        .padding(.vertical, 6)
     }
 }

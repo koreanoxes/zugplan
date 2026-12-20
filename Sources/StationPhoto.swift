@@ -123,15 +123,17 @@ struct FadedStationPhoto: View {
             Rectangle()
         } else if PhotoCut(rawValue: cut) == .soft {
             LinearGradient(stops: [.init(color: .black, location: 0),
-                                   .init(color: .black.opacity(0.7), location: 0.3),
-                                   .init(color: .clear, location: 0.7)],
+                                   .init(color: .black.opacity(0.75), location: 0.2),
+                                   .init(color: .black.opacity(0.3), location: 0.5),
+                                   .init(color: .clear, location: 0.8)],
                            startPoint: fadeDir.0, endPoint: fadeDir.1)
         } else {
             // срез под 45°: смещение по горизонтали равно высоте
             DiagonalCut(leading: leading, topWidth: min(size.width * 0.72, size.height + size.width * 0.3))
                 .fill(LinearGradient(colors: [.black, .black.opacity(0.55)],
                                      startPoint: fadeDir.0, endPoint: fadeDir.1))
-                .blur(radius: 1.5)
+                // широкая растушёвка скошенного края, без резкой границы
+                .blur(radius: 22)
         }
     }
 

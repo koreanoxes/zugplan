@@ -27,9 +27,8 @@ struct JourneyDetailView: View {
                                 WalkBand(leg: leg)
                             } else {
                                 if let gap = transferGap(before: index) {
-                                    GapBand(title: "Пересадка · \(gap) мин",
-                                            subtitle: gap < 5 ? "Мало времени на пересадку" : (leg.origin?.displayName ?? ""),
-                                            icon: "arrow.triangle.swap", warning: gap < 5)
+                                    GapBand(text: gap < 5 ? "Пересадка · мало времени" : "Пересадка",
+                                            minutes: gap, warning: gap < 5)
                                 }
                                 LegBlock(leg: leg, now: ctx.date)
                             }
@@ -327,73 +326,39 @@ private struct WalkBand: View {
         return URL(string: "https://maps.apple.com/?saddr=\(olat),\(olon)&daddr=\(dlat),\(dlon)&dirflg=w")
     }
 
+
     var body: some View {
-        if leg.origin?.key == leg.destination?.key || (leg.distance ?? 0) < 30 {
-            GapBand(title: "Пересадка · \(minutes) мин",
-                    subtitle: leg.destination?.displayName ?? "",
-                    icon: "arrow.triangle.swap")
+        if leg.origin?.key == leg.destination?.key {
+            GapBand(text: "Пересадка", minutes: minutes)
         } else {
-            GapBand(title: "Пешком · \(minutes) мин",
-                    subtitle: [leg.distance.map { "\($0) м" }, leg.destination.map { "до \($0.displayName)" }]
-                        .compactMap { $0 }.joined(separator: " · "),
-                    icon: "figure.walk",
-                    action: mapsURL.map { url in { openURL(url) } })
+            let distance = leg.distance.map { "\($0) м пешком" } ?? "Пешком"
+            // нажатие открывает пеший маршрут в Apple Картах
+            GapBand(text: "\(distance) (≈\(minutes) мин)", minutes: minutes, icon: "figure.walk")
+                .contentShape(Rectangle())
+                .onTapGesture { if let mapsURL { openURL(mapsURL) } }
         }
     }
 }
 
-/// Карточка между поездками: значок в кружке, заголовок, подпись, при желании — кнопка карты
 private struct GapBand: View {
-    let title: String
-    let subtitle: String
-    var icon: String
+    let text: String
+    let minutes: Int
+    var icon: String = "arrow.left.arrow.right"
     var warning: Bool = false
-    var action: (() -> Void)? = nil
-
-    private var tint: Color { warning ? .orange : Theme.accent }
 
     var body: some View {
-        TimelineRow(marker: .line, color: Theme.rail.opacity(0.6), dotted: true) {
-            Color.clear.frame(height: 1)
+        TimelineRow(marker: .line, color: Theme.rail, dotted: true) {
+            Text("\(minutes) мин")
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+                .padding(.top, 18)
         } content: {
-            HStack(spacing: 12) {
-                Image(systemName: icon)
-                    .font(.body.weight(.semibold))
-                    .foregroundStyle(tint)
-                    .frame(width: 38, height: 38)
-                    .background(tint.opacity(0.14), in: Circle())
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(title)
-                        .font(.body.weight(.semibold))
-                        .foregroundStyle(warning ? Color.orange : Color.primary)
-                    if !subtitle.isEmpty {
-                        Text(subtitle)
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(2)
-                    }
-                }
-                Spacer(minLength: 4)
-                if let action {
-                    Button(action: action) {
-                        Image(systemName: "map")
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(Theme.accent)
-                            .frame(width: 34, height: 34)
-                            .background(Color(.tertiarySystemFill), in: Circle())
-                    }
-                    .buttonStyle(.plain)
-                }
-            }
-            .padding(12)
-            .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .strokeBorder(Color.primary.opacity(0.06), lineWidth: 1)
-            )
-            .padding(.vertical, 10)
-            .padding(.trailing, 2)
+            Label(text, systemImage: icon)
+                .font(.body)
+                .foregroundStyle(warning ? Color.orange : Color.secondary)
+                .padding(.vertical, 18)
         }
+        .background(Theme.band)
     }
 }
 

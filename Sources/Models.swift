@@ -1,35 +1,29 @@
 import Foundation
 
-// Модели ответа API db-rest (transport.rest, v6).
-// Почти все поля опциональные: API иногда опускает их или присылает null.
-
-struct Coordinates: Codable, Hashable {
-    var latitude: Double?
-    var longitude: Double?
-}
+// Модели, с которыми работают экраны приложения.
+// APIClient переводит в них ответы MOTIS (Transitous).
 
 struct Stop: Codable, Hashable {
-    var type: String?
     var id: String?
     var name: String?
-    var location: Coordinates?
+    var latitude: Double?
+    var longitude: Double?
     var products: [String: Bool]?
 
     var key: String { id ?? name ?? "?" }
     var displayName: String { name ?? "Без названия" }
 }
 
-struct Line: Codable, Hashable {
+struct Line: Hashable {
     var name: String?
-    var productName: String?
     var product: String?
-    var mode: String?
-    var fahrtNr: String?
+    /// Цвет линии от перевозчика, hex без '#'
+    var color: String?
+    var textColor: String?
 }
 
-struct Remark: Codable, Hashable {
+struct Remark: Hashable {
     var type: String?
-    var code: String?
     var summary: String?
     var text: String?
 
@@ -37,9 +31,8 @@ struct Remark: Codable, Hashable {
     var isImportant: Bool { type == "warning" || type == "status" }
 }
 
-struct Departure: Codable, Identifiable {
+struct Departure: Identifiable {
     var tripId: String?
-    var stop: Stop?
     var when: Date?
     var plannedWhen: Date?
     var delay: Int?
@@ -53,23 +46,7 @@ struct Departure: Codable, Identifiable {
     var id: String { (tripId ?? "\(line?.name ?? "")-\(direction ?? "")") + "\(plannedWhen?.timeIntervalSince1970 ?? 0)" }
 }
 
-/// v6 отдаёт `{ "departures": [...] }`, старые версии — просто массив.
-struct DeparturesResponse: Decodable {
-    let departures: [Departure]
-
-    private enum CodingKeys: String, CodingKey { case departures }
-
-    init(from decoder: Decoder) throws {
-        if let array = try? decoder.singleValueContainer().decode([Departure].self) {
-            departures = array
-            return
-        }
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        departures = try c.decode([Departure].self, forKey: .departures)
-    }
-}
-
-struct Stopover: Codable, Hashable {
+struct Stopover: Hashable {
     var stop: Stop?
     var arrival: Date?
     var plannedArrival: Date?
@@ -82,12 +59,12 @@ struct Stopover: Codable, Hashable {
     var cancelled: Bool?
 }
 
-struct Price: Codable, Hashable {
+struct Price: Hashable {
     var amount: Double?
     var currency: String?
 }
 
-struct Leg: Codable, Identifiable {
+struct Leg: Identifiable {
     var tripId: String?
     var origin: Stop?
     var destination: Stop?
@@ -121,9 +98,8 @@ struct Leg: Codable, Identifiable {
     var isCancelled: Bool { cancelled == true }
 }
 
-struct Journey: Codable, Identifiable {
+struct Journey: Identifiable {
     var legs: [Leg]
-    var refreshToken: String?
     var price: Price?
 
     var id: String { legs.map(\.id).joined(separator: "|") }
@@ -146,15 +122,10 @@ struct Journey: Codable, Identifiable {
     }
 }
 
-struct JourneysResponse: Decodable {
+struct JourneysResponse {
     var journeys: [Journey]
     var earlierRef: String?
     var laterRef: String?
-}
-
-struct ServerError: Decodable {
-    var message: String?
-    var msg: String?
 }
 
 struct JourneyQuery: Hashable {

@@ -52,8 +52,21 @@ struct LineBadge: View {
         }
         .padding(.horizontal, 6)
         .padding(.vertical, 3)
-        .foregroundStyle(.white)
-        .background(productColor(line?.product), in: RoundedRectangle(cornerRadius: 5))
+        .foregroundStyle(Color(hex: line?.textColor) ?? .white)
+        .background(Color(hex: line?.color) ?? productColor(line?.product),
+                    in: RoundedRectangle(cornerRadius: 5))
+    }
+}
+
+extension Color {
+    /// "00beb7" или "#00beb7" → Color; nil, если строка пустая или неверная
+    init?(hex: String?) {
+        guard var s = hex?.trimmingCharacters(in: .whitespaces), !s.isEmpty else { return nil }
+        if s.hasPrefix("#") { s.removeFirst() }
+        guard s.count == 6, let v = UInt32(s, radix: 16) else { return nil }
+        self.init(red: Double((v >> 16) & 0xFF) / 255,
+                  green: Double((v >> 8) & 0xFF) / 255,
+                  blue: Double(v & 0xFF) / 255)
     }
 }
 

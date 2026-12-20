@@ -17,7 +17,7 @@ struct SettingsView: View {
             } header: {
                 Text("API-сервер")
             } footer: {
-                Text("Пусто — используется публичный \(APIClient.defaultBaseURL). Можно указать свой сервер db-rest, например http://192.168.1.10:3000.")
+                Text("Пусто — используется открытый сервер Transitous (\(APIClient.defaultBaseURL)). Можно указать свой сервер MOTIS, например http://192.168.1.10:8080.")
             }
 
             Section("Данные") {
@@ -27,9 +27,9 @@ struct SettingsView: View {
             }
 
             Section("О приложении") {
-                Text("Неофициальный клиент для расписания поездов в Германии. Данные — Deutsche Bahn через открытый API db-rest. Не связан с Deutsche Bahn AG.")
+                Text("Неофициальный клиент для расписания поездов и транспорта в Германии. Данные — открытые расписания DELFI/DB с онлайн-задержками через проект Transitous (MOTIS). Не связан с Deutsche Bahn AG.")
                     .font(.callout)
-                Link("Документация API", destination: URL(string: "https://v6.db.transport.rest/")!)
+                Link("Transitous", destination: URL(string: "https://transitous.org/")!)
                 LabeledContent("Версия",
                                value: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0")
             }

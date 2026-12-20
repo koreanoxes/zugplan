@@ -6,8 +6,9 @@ final class FavoritesStore: ObservableObject {
     @Published private(set) var stops: [Stop] = []
     @Published private(set) var recents: [Stop] = []
 
-    private let favoritesKey = "favoriteStops"
-    private let recentsKey = "recentStops"
+    // v2: id станций теперь от MOTIS, старые (db-rest) не подходят
+    private let favoritesKey = "favoriteStops.v2"
+    private let recentsKey = "recentStops.v2"
     private let defaults = UserDefaults.standard
 
     init() {

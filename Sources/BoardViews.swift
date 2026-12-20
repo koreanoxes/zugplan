@@ -88,7 +88,7 @@ struct DeparturesView: View {
                 ProgressView()
             } else if lastUpdate != nil && departures.isEmpty && errorText == nil {
                 ContentUnavailableView("Нет отправлений", systemImage: "clock",
-                                       description: Text("В ближайшие 90 минут ничего не уходит."))
+                                       description: Text("Ближайших отправлений не найдено."))
             }
         }
         .navigationTitle(stop.displayName)

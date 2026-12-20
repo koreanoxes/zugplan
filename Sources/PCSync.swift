@@ -139,7 +139,10 @@ final class PCSync: ObservableObject {
         guard let url = URL(string: base + path) else { throw APIError(message: "Неверный адрес ПК") }
         var req = URLRequest(url: url, timeoutInterval: 5)
         req.httpMethod = method
-        req.setValue(defaults.string(forKey: Self.codeKey) ?? "", forHTTPHeaderField: "X-Zugplan-Code")
+        req.setValue((defaults.string(forKey: Self.codeKey) ?? "").trimmingCharacters(in: .whitespaces),
+                     forHTTPHeaderField: "X-Zugplan-Code")
+        // ПК показывает это имя в статусе синхронизации
+        req.setValue(UIDevice.current.model + " · Zugplan", forHTTPHeaderField: "X-Zugplan-Device")
         if let body {
             req.httpBody = body
             req.setValue("application/json; charset=utf-8", forHTTPHeaderField: "Content-Type")
@@ -147,6 +150,7 @@ final class PCSync: ObservableObject {
         let (data, resp) = try await URLSession.shared.data(for: req)
         let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
         if code == 403 { throw APIError(message: "Неверный код подключения — посмотрите его на экране ПК") }
+        if code == 429 { throw APIError(message: "Слишком много неверных кодов. Подождите 10 минут и введите код заново.") }
         return (data, code)
     }
 
@@ -324,7 +328,7 @@ struct PCSyncSettingsView: View {
                 } header: {
                     Text("Подключение")
                 } footer: {
-                    Text("Адрес и 4-значный код показаны на ПК: Настройки → «Поездки с iPhone».")
+                    Text("Адрес и 4-значный код — в настройках острова на ПК: «Работа → Поездки с iPhone». При первой связи Windows спросит про брандмауэр — разрешите доступ в частных сетях.")
                 }
 
                 Section {

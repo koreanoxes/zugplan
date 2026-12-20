@@ -192,7 +192,7 @@ private enum Mapping {
     /// («de:05711:5500:92:94» → зона 92, код 94).
     ///  • 9x — поезда: путь = последняя цифра (Bielefeld Hbf 94 → 4; у ICE там же так и записано);
     ///  • 8x — Stadtbahn/U-Bahn: платформа = последняя цифра (81–84 → «Stadtbahn 1…4»);
-    ///  • 7x и прочие — автобусные стоянки без настоящего номера: не показываем.
+    ///  • 7x — автобусные стоянки: номер стоянки = последняя цифра (72 → 2).
     /// x0 и x9 — неизвестно. Остальные значения («17», «1», «Gleis 3») — как есть.
     static func track(_ raw: String?, stopId: String?) -> String? {
         guard var t = raw?.trimmingCharacters(in: .whitespaces), !t.isEmpty else { return nil }
@@ -206,10 +206,8 @@ private enum Mapping {
         guard isInternal || first == "9" else { return t }
 
         if last == "0" || last == "9" { return nil }
-        switch first {
-        case "9", "8": return String(last)
-        default: return nil
-        }
+        // поезда (9x), Stadtbahn (8x), автобусные стоянки (7x) — номер = последняя цифра
+        return String(last)
     }
 
     static func stop(_ p: MotisPlace?) -> Stop? {

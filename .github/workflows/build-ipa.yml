@@ -61,8 +61,17 @@ jobs:
           name: Zugplan-ipa
           path: Zugplan.ipa
 
+      - name: Make AltStore source (on tag)
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          RELEASE_NOTES: ${{ github.event.head_commit.message }}
+        run: python3 scripts/make_source.py "${GITHUB_REF_NAME}" Zugplan.ipa "${GITHUB_REPOSITORY}"
+
       - name: Publish release (on tag)
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          files: Zugplan.ipa
+          make_latest: true
+          files: |
+            Zugplan.ipa
+            altstore-source.json

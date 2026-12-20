@@ -13,7 +13,7 @@ final class PCSync: ObservableObject {
     static let addressKey = "pcSyncAddress"
     static let codeKey = "pcSyncCode"
     static let nameKey = "pcSyncName"
-    private static let payloadsKey = "pcSyncPayloads.v1"
+    nonisolated private static let payloadsKey = "pcSyncPayloads.v1"
     static let serviceType = "_zugplan._tcp"
 
     struct Found: Identifiable, Hashable {

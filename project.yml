@@ -1,4 +1,4 @@
-﻿name: Zugplan
+name: Zugplan
 options:
   bundleIdPrefix: com.local
   deploymentTarget:
@@ -36,10 +36,12 @@ targets:
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
         NSSupportsLiveActivities: true
-        # Р Р°Р·СЂРµС€Р°РµС‚ http-Р·Р°РїСЂРѕСЃС‹ Рє СЃРІРѕРµРјСѓ API-СЃРµСЂРІРµСЂСѓ РІ Р»РѕРєР°Р»СЊРЅРѕР№ СЃРµС‚Рё
+        # Allows plain http to a self-hosted API server and to the PC on the LAN
         NSAppTransportSecurity:
           NSAllowsArbitraryLoads: true
-        NSLocalNetworkUsageDescription: "РќСѓР¶РЅРѕ РґР»СЏ РїРѕРґРєР»СЋС‡РµРЅРёСЏ Рє РІР°С€РµРјСѓ СЃРѕР±СЃС‚РІРµРЅРЅРѕРјСѓ API-СЃРµСЂРІРµСЂСѓ РІ Р»РѕРєР°Р»СЊРЅРѕР№ СЃРµС‚Рё."
+        NSLocalNetworkUsageDescription: "Нужно, чтобы передавать поездки на ваш компьютер и подключаться к своему API-серверу в локальной сети."
+        NSBonjourServices:
+          - _zugplan._tcp
     settings:
       groups: [unsigned]
       base:

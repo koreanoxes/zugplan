@@ -43,39 +43,77 @@ private func hm(_ date: Date) -> String {
     date.formatted(date: .omitted, time: .shortened)
 }
 
-private extension ActivityViewContext where Attributes == TripActivityAttributes {
-    var lineTint: Color { color(hex: attributes.lineColor) }
-    /// Поезд уже отправился (staleDate = время отправления)
-    var departed: Bool { isStale || state.departure <= Date() }
-    var target: Date { departed ? state.arrival : state.departure }
+/// Что сейчас главное: какой транспорт, до какого момента считать и как это назвать.
+/// Считается в момент отрисовки; iOS перерисовывает остров на каждой пересадке (staleDate).
+private struct Focus {
+    let line: String
+    let product: String
+    let color: Color
+    let platform: String?
+    let target: Date
+    let label: String
+    let index: Int?
+
+    init(_ context: ActivityViewContext<TripActivityAttributes>, now: Date = Date()) {
+        let a = context.attributes
+        if let legs = a.legs, let i = a.currentLegIndex(at: now) {
+            let leg = legs[i]
+            line = leg.line
+            product = leg.product
+            color = ZugplanWidgets_color(leg.color)
+            platform = leg.platform
+            index = i
+            if leg.departure > now {
+                target = leg.departure
+                label = i == 0 ? "До отправления" : "До пересадки на \(leg.line)"
+            } else {
+                target = leg.arrival
+                label = i == legs.count - 1 ? "До прибытия" : "До выхода: \(leg.to)"
+            }
+        } else {
+            // старая активность без списка частей
+            line = a.lineName
+            product = a.product
+            color = ZugplanWidgets_color(a.lineColor)
+            platform = context.state.platform
+            index = nil
+            let departed = context.isStale || context.state.departure <= now
+            target = departed ? context.state.arrival : context.state.departure
+            label = departed ? "До прибытия" : "До отправления"
+        }
+    }
 }
 
-/// Отсчёт до отправления, после отправления — до прибытия.
-/// Стиль .timer сам обновляется и показывает «12:34», а больше часа — «4:24:47».
+private func ZugplanWidgets_color(_ hex: String?) -> Color { color(hex: hex) }
+
+/// Отсчёт: «12:34», больше часа — «4:24:47»
 private struct Countdown: View {
-    let context: ActivityViewContext<TripActivityAttributes>
+    let target: Date
+    let cancelled: Bool
 
     var body: some View {
-        if context.state.cancelled {
+        if cancelled {
             Text("отменён").foregroundStyle(lateColor)
         } else {
-            Text(context.target, style: .timer)
+            Text(target, style: .timer)
                 .monospacedDigit()
                 .multilineTextAlignment(.trailing)
         }
     }
 }
 
-/// Значок линии: сплошная плашка цвета линии, белый значок и номер
+/// Плашка линии: сплошной цвет, белый значок и номер
 private struct LineChip: View {
-    let attributes: TripActivityAttributes
+    let line: String
+    let product: String
+    let color: Color
     var large = false
 
     var body: some View {
         HStack(spacing: large ? 5 : 3) {
-            Image(systemName: symbol(for: attributes.product))
+            Image(systemName: symbol(for: product))
                 .font(large ? .footnote.weight(.semibold) : .caption2.weight(.semibold))
-            Text(attributes.lineName)
+            Text(line)
                 .font(large ? .subheadline.weight(.bold) : .caption.weight(.bold))
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
@@ -83,21 +121,21 @@ private struct LineChip: View {
         .foregroundStyle(.white)
         .padding(.horizontal, large ? 9 : 6)
         .padding(.vertical, large ? 4 : 2)
-        .background(color(hex: attributes.lineColor),
-                    in: RoundedRectangle(cornerRadius: large ? 8 : 6, style: .continuous))
+        .background(color, in: RoundedRectangle(cornerRadius: large ? 8 : 6, style: .continuous))
     }
 }
 
 private struct PlatformChip: View {
     let platform: String
+    var small = false
 
     var body: some View {
         Text("Пл. \(platform)")
-            .font(.subheadline.weight(.bold))
+            .font(small ? .caption2.weight(.bold) : .subheadline.weight(.bold))
             .foregroundStyle(.white)
-            .padding(.horizontal, 8)
-            .padding(.vertical, 3)
-            .background(platformColor, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+            .padding(.horizontal, small ? 5 : 8)
+            .padding(.vertical, small ? 1 : 3)
+            .background(platformColor, in: RoundedRectangle(cornerRadius: small ? 4 : 6, style: .continuous))
     }
 }
 
@@ -114,8 +152,7 @@ private struct TimeColumn: View {
     var body: some View {
         VStack(alignment: alignment, spacing: 1) {
             HStack(spacing: 4) {
-                Text(hm(planned))
-                    .font(.title3.weight(.bold))
+                Text(hm(planned)).font(.title3.weight(.bold))
                 if realtime && abs(actual.timeIntervalSince(planned)) >= 60 {
                     Text(hm(actual))
                         .font(.subheadline.weight(.semibold))
@@ -131,9 +168,10 @@ private struct TimeColumn: View {
     }
 }
 
-/// Полоса поездки: сама заполняется от отправления до прибытия
+/// Полоса всей поездки: сама заполняется от отправления до прибытия
 private struct TripProgress: View {
     let context: ActivityViewContext<TripActivityAttributes>
+    let tint: Color
 
     var body: some View {
         let start = context.state.departure
@@ -144,8 +182,61 @@ private struct TripProgress: View {
             EmptyView()
         }
         .progressViewStyle(.linear)
-        .tint(context.lineTint)
+        .tint(tint)
         .labelsHidden()
+    }
+}
+
+/// Список частей поездки: линия, откуда, путь, время и «через сколько»
+private struct LegList: View {
+    let legs: [TripLegInfo]
+    let current: Int?
+    var maxRows = 4
+    var compact = false
+
+    var body: some View {
+        let now = Date()
+        // показываем с текущей части: уже проеханные не нужны
+        let start = min(current ?? 0, max(legs.count - 1, 0))
+        let shown = Array(legs.enumerated()).dropFirst(start).prefix(maxRows)
+        VStack(spacing: compact ? 4 : 6) {
+            ForEach(Array(shown), id: \.offset) { i, leg in
+                HStack(spacing: 8) {
+                    LineChip(line: leg.line, product: leg.product, color: color(hex: leg.color))
+                        .frame(minWidth: 48, alignment: .leading)
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text(i == 0 ? leg.from : "пересадка · \(leg.from)")
+                            .font(.caption)
+                            .lineLimit(1)
+                        if !compact, let p = leg.platform {
+                            Text("Пл. \(p)")
+                                .font(.caption2)
+                                .foregroundStyle(.white.opacity(0.65))
+                        }
+                    }
+                    Spacer(minLength: 4)
+                    VStack(alignment: .trailing, spacing: 0) {
+                        Text(hm(leg.departure))
+                            .font(.caption.weight(.bold))
+                            .monospacedDigit()
+                        Group {
+                            if leg.departure > now {
+                                // останавливается на 0:00, а не считает дальше
+                                Text(timerInterval: now...leg.departure, countsDown: true)
+                            } else if leg.arrival > now {
+                                Text("в пути")
+                            } else {
+                                Text("✓")
+                            }
+                        }
+                        .font(.caption2.weight(.semibold))
+                        .monospacedDigit()
+                        .foregroundStyle(color(hex: leg.color).opacity(0.95))
+                        .frame(maxWidth: 64, alignment: .trailing)
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -158,53 +249,56 @@ struct TripLiveActivity: Widget {
                 .activityBackgroundTint(Color.black.opacity(0.8))
                 .activitySystemActionForegroundColor(.white)
         } dynamicIsland: { context in
-            DynamicIsland {
+            let focus = Focus(context)
+            return DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {
-                    LineChip(attributes: context.attributes, large: true)
+                    LineChip(line: focus.line, product: focus.product, color: focus.color, large: true)
                         .padding(.leading, 6)
                         .padding(.top, 4)
                 }
                 DynamicIslandExpandedRegion(.trailing) {
-                    if let p = context.state.platform {
+                    if let p = focus.platform {
                         PlatformChip(platform: p)
                             .padding(.trailing, 6)
                             .padding(.top, 4)
                     }
                 }
                 DynamicIslandExpandedRegion(.bottom) {
-                    VStack(spacing: 10) {
-                        HStack(alignment: .top) {
-                            TimeColumn(planned: context.state.plannedDeparture,
-                                       actual: context.state.departure,
-                                       realtime: context.state.realtime,
-                                       station: context.attributes.fromName)
-                            Spacer(minLength: 8)
-                            TimeColumn(planned: context.state.plannedArrival,
-                                       actual: context.state.arrival,
-                                       realtime: context.state.realtime,
-                                       station: context.attributes.toName,
-                                       alignment: .trailing)
-                        }
-                        TripProgress(context: context)
+                    VStack(spacing: 8) {
                         HStack {
-                            Text(context.departed ? "До прибытия" : "До отправления")
+                            Text(focus.label)
                                 .font(.footnote)
-                                .foregroundStyle(.white.opacity(0.7))
+                                .foregroundStyle(.white.opacity(0.75))
+                                .lineLimit(1)
                             Spacer()
-                            Countdown(context: context)
-                                .font(.footnote.weight(.bold))
-                                .foregroundStyle(context.lineTint)
+                            Countdown(target: focus.target, cancelled: context.state.cancelled)
+                                .font(.headline.weight(.bold))
+                                .foregroundStyle(focus.color)
+                        }
+                        TripProgress(context: context, tint: focus.color)
+                        if let legs = context.attributes.legs, legs.count > 1 {
+                            LegList(legs: legs, current: focus.index, maxRows: 3, compact: true)
+                        } else {
+                            HStack {
+                                Text("\(context.attributes.fromName) → \(context.attributes.toName)")
+                                    .font(.caption)
+                                    .lineLimit(1)
+                                Spacer()
+                                Text("\(hm(context.state.departure)) – \(hm(context.state.arrival))")
+                                    .font(.caption.weight(.semibold))
+                                    .monospacedDigit()
+                            }
                         }
                     }
                     .padding(.horizontal, 6)
                     .padding(.bottom, 4)
                 }
             } compactLeading: {
-                // значок целиком в цвете линии
+                // значок целиком в цвете текущего транспорта
                 HStack(spacing: 3) {
-                    Image(systemName: symbol(for: context.attributes.product))
+                    Image(systemName: symbol(for: focus.product))
                         .font(.caption2.weight(.bold))
-                    Text(context.attributes.lineName)
+                    Text(focus.line)
                         .font(.caption.weight(.bold))
                         .lineLimit(1)
                         .minimumScaleFactor(0.6)
@@ -212,20 +306,20 @@ struct TripLiveActivity: Widget {
                 .foregroundStyle(.white)
                 .padding(.horizontal, 6)
                 .padding(.vertical, 2)
-                .background(context.lineTint, in: Capsule())
+                .background(focus.color, in: Capsule())
             } compactTrailing: {
-                Countdown(context: context)
+                Countdown(target: focus.target, cancelled: context.state.cancelled)
                     .font(.caption.weight(.bold))
-                    .foregroundStyle(context.lineTint)
+                    .foregroundStyle(focus.color)
                     .frame(maxWidth: 62)
             } minimal: {
-                Image(systemName: symbol(for: context.attributes.product))
+                Image(systemName: symbol(for: focus.product))
                     .font(.caption2.weight(.bold))
                     .foregroundStyle(.white)
                     .frame(width: 22, height: 22)
-                    .background(context.lineTint, in: Circle())
+                    .background(focus.color, in: Circle())
             }
-            .keylineTint(context.lineTint)
+            .keylineTint(focus.color)
         }
     }
 }
@@ -234,18 +328,17 @@ private struct LockScreenView: View {
     let context: ActivityViewContext<TripActivityAttributes>
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        let focus = Focus(context)
+        VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
-                LineChip(attributes: context.attributes, large: true)
-                if !context.attributes.direction.isEmpty {
-                    Text("→ \(context.attributes.direction)")
-                        .font(.subheadline.weight(.medium))
-                        .lineLimit(1)
-                }
+                LineChip(line: focus.line, product: focus.product, color: focus.color, large: true)
+                Text(focus.label)
+                    .font(.subheadline.weight(.medium))
+                    .lineLimit(1)
                 Spacer(minLength: 4)
-                if let p = context.state.platform {
-                    PlatformChip(platform: p)
-                }
+                Countdown(target: focus.target, cancelled: context.state.cancelled)
+                    .font(.headline.weight(.bold))
+                    .foregroundStyle(focus.color)
             }
             HStack(alignment: .top) {
                 TimeColumn(planned: context.state.plannedDeparture,
@@ -259,18 +352,14 @@ private struct LockScreenView: View {
                            station: context.attributes.toName,
                            alignment: .trailing)
             }
-            TripProgress(context: context)
-            HStack {
-                Text(context.departed ? "До прибытия" : "До отправления")
-                    .font(.footnote)
-                    .foregroundStyle(.white.opacity(0.7))
-                Countdown(context: context)
-                    .font(.footnote.weight(.bold))
-                    .foregroundStyle(context.lineTint)
-                Spacer()
-                Text(context.attributes.changes == 0 ? "без пересадок" : "пересадок: \(context.attributes.changes)")
-                    .font(.footnote)
-                    .foregroundStyle(.white.opacity(0.7))
+            TripProgress(context: context, tint: focus.color)
+            if let legs = context.attributes.legs, legs.count > 1 {
+                LegList(legs: legs, current: focus.index, maxRows: 4)
+            } else if let p = context.state.platform {
+                HStack {
+                    PlatformChip(platform: p, small: true)
+                    Text("без пересадок").font(.footnote).foregroundStyle(.white.opacity(0.7))
+                }
             }
         }
         .foregroundStyle(.white)

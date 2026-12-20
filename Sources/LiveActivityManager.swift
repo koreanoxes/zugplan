@@ -37,7 +37,16 @@ enum LiveActivityManager {
             fromName: first.origin?.displayName ?? "",
             toName: last.destination?.displayName ?? "",
             changes: journey.changes,
-            journeyKey: key(for: journey)
+            journeyKey: key(for: journey),
+            legs: journey.rideLegs.compactMap { l -> TripLegInfo? in
+                guard let d = l.departure ?? l.plannedDeparture,
+                      let a = l.arrival ?? l.plannedArrival else { return nil }
+                return TripLegInfo(line: l.line?.name ?? "", product: l.line?.product ?? "",
+                                   color: paletteHex(product: l.line?.product, name: l.line?.name),
+                                   from: l.origin?.displayName ?? "", to: l.destination?.displayName ?? "",
+                                   plannedDeparture: l.plannedDeparture ?? d, departure: d, arrival: a,
+                                   platform: l.departurePlatform ?? l.plannedDeparturePlatform)
+            }
         )
         let state = TripActivityAttributes.ContentState(
             departure: dep,
@@ -48,11 +57,12 @@ enum LiveActivityManager {
             cancelled: journey.isCancelled,
             realtime: journey.realtime
         )
-        // staleDate = отправление: после него Dynamic Island переключается на прибытие
+        // staleDate = ближайшая смена (отправление/прибытие): iOS перерисует остров в этот момент
         PCSync.remember(journey, key: key(for: journey))
         do {
             _ = try Activity.request(attributes: attributes,
-                                     content: ActivityContent(state: state, staleDate: dep),
+                                     content: ActivityContent(state: state,
+                                                              staleDate: attributes.nextChange(after: Date()) ?? dep),
                                      pushType: nil)
         } catch {
             throw APIError(message: "iOS не разрешила ещё одну Live Activity (обычно не больше 5 сразу). Отключите лишние на вкладке «Слежу».")
@@ -74,6 +84,18 @@ enum LiveActivityManager {
     static func endAll() async {
         for a in activities {
             await a.end(nil, dismissalPolicy: .immediate)
+        }
+    }
+
+    /// Пока приложение открыто: передвинуть «точку смены» на следующую пересадку,
+    /// чтобы остров перерисовался и показал следующий транспорт.
+    static func advance() async {
+        let now = Date()
+        for a in activities where a.activityState == .active || a.activityState == .stale {
+            guard let next = a.attributes.nextChange(after: now) else { continue }
+            if a.content.staleDate != next {
+                await a.update(ActivityContent(state: a.content.state, staleDate: next))
+            }
         }
     }
 

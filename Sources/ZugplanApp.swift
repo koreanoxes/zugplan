@@ -55,6 +55,11 @@ struct RootView: View {
         .task {
             await LiveActivityManager.endFinished()
             tracking.refresh()
+            // пока приложение открыто — раз в 30 с подталкивать остров к следующей пересадке
+            while !Task.isCancelled {
+                await LiveActivityManager.advance()
+                try? await Task.sleep(for: .seconds(30))
+            }
         }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active {

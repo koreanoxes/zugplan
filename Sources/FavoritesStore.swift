@@ -8,7 +8,7 @@ struct SavedRoute: Codable, Hashable {
 }
 
 enum AppTab: Hashable {
-    case home, board, saved, settings
+    case home, board, tracking, saved, settings
 }
 
 /// Общее состояние: выбранная вкладка и станции в планировщике

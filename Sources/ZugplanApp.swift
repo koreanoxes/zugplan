@@ -4,6 +4,7 @@ import SwiftUI
 struct ZugplanApp: App {
     @StateObject private var favorites = FavoritesStore()
     @StateObject private var appState = AppState()
+    @StateObject private var tracking = TrackingStore()
     @AppStorage("appearance") private var appearance = Appearance.system.rawValue
     @AppStorage("textSize") private var textSize = TextSize.compact.rawValue
     @AppStorage(Theme.accentKey) private var accent = AccentChoice.blue.rawValue
@@ -13,6 +14,7 @@ struct ZugplanApp: App {
             RootView()
                 .environmentObject(favorites)
                 .environmentObject(appState)
+                .environmentObject(tracking)
                 .tint((AccentChoice(rawValue: accent) ?? .blue).color)
                 // пересобрать интерфейс, чтобы новый цвет применился везде
                 .id(accent)
@@ -24,6 +26,8 @@ struct ZugplanApp: App {
 
 struct RootView: View {
     @EnvironmentObject private var app: AppState
+    @EnvironmentObject private var tracking: TrackingStore
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         TabView(selection: $app.tab) {
@@ -35,6 +39,11 @@ struct RootView: View {
                 .tabItem { Label("Табло", systemImage: "clock.fill") }
                 .tag(AppTab.board)
 
+            NavigationStack { TrackingView() }
+                .tabItem { Label("Слежу", systemImage: "bell.fill") }
+                .badge(tracking.items.count)
+                .tag(AppTab.tracking)
+
             NavigationStack { SavedView() }
                 .tabItem { Label("Сохранённое", systemImage: "bookmark.fill") }
                 .tag(AppTab.saved)
@@ -43,6 +52,12 @@ struct RootView: View {
                 .tabItem { Label("Настройки", systemImage: "gearshape.fill") }
                 .tag(AppTab.settings)
         }
-        .task { await LiveActivityManager.endFinished() }
+        .task {
+            await LiveActivityManager.endFinished()
+            tracking.refresh()
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { tracking.refresh() }
+        }
     }
 }

@@ -3,7 +3,8 @@
 struct JourneyDetailView: View {
     let journey: Journey
 
-    @State private var tracking = LiveActivityManager.hasActive
+    @EnvironmentObject private var trackingStore: TrackingStore
+    @State private var tracking = false
     @State private var trackError: String?
 
     private var shareText: String {
@@ -47,16 +48,16 @@ struct JourneyDetailView: View {
                 Button {
                     Task {
                         if tracking {
-                            await LiveActivityManager.endAll()
-                            tracking = false
+                            await LiveActivityManager.end(journey: journey)
                         } else {
                             do {
                                 try await LiveActivityManager.start(journey: journey)
-                                tracking = true
                             } catch {
                                 trackError = error.localizedDescription
                             }
                         }
+                        trackingStore.refresh()
+                        tracking = LiveActivityManager.isTracking(journey)
                     }
                 } label: {
                     Image(systemName: tracking ? "bell.fill" : "bell")
@@ -66,6 +67,8 @@ struct JourneyDetailView: View {
                 }
             }
         }
+        .onAppear { tracking = LiveActivityManager.isTracking(journey) }
+        .onReceive(trackingStore.$items) { _ in tracking = LiveActivityManager.isTracking(journey) }
         .alert("Не удалось включить отслеживание",
                isPresented: Binding(get: { trackError != nil }, set: { if !$0 { trackError = nil } })) {
             Button("OK", role: .cancel) {}

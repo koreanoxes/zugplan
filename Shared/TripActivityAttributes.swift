@@ -21,4 +21,6 @@ struct TripActivityAttributes: ActivityAttributes {
     var fromName: String
     var toName: String
     var changes: Int
+    /// Какая это поездка — чтобы не включить одну и ту же дважды
+    var journeyKey: String?
 }

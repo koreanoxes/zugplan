@@ -1,0 +1,34 @@
+{
+  "name": "Zugplan",
+  "identifier": "com.local.zugplan.source",
+  "subtitle": "Личный источник AltStore",
+  "apps": [
+    {
+      "name": "Zugplan",
+      "bundleIdentifier": "com.local.zugplan",
+      "developerName": "Me",
+      "subtitle": "Поезда и табло отправлений в Германии",
+      "localizedDescription": "Неофициальный клиент расписания DB: поиск маршрутов, табло отправлений с задержками и путями, избранные станции.",
+      "iconURL": "https://raw.githubusercontent.com/GITHUB_USER/REPO/main/icon.png",
+      "tintColor": "#B3192B",
+      "versions": [
+        {
+          "version": "1.0",
+          "buildVersion": "1",
+          "date": "2026-12-20",
+          "localizedDescription": "Первая версия.",
+          "downloadURL": "https://github.com/GITHUB_USER/REPO/releases/download/v1.0/Zugplan.ipa",
+          "size": 0,
+          "minOSVersion": "17.0"
+        }
+      ],
+      "appPermissions": {
+        "entitlements": [],
+        "privacy": {
+          "NSLocalNetworkUsageDescription": "Нужно для подключения к вашему собственному API-серверу в локальной сети."
+        }
+      }
+    }
+  ],
+  "news": []
+}

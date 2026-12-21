@@ -33,6 +33,7 @@ struct BoardView: View {
                 }
             }
         }
+        .buttonStyle(.pressRow)
         .navigationTitle("Табло")
         .sheet(isPresented: $showPicker) {
             StationPickerView(title: "Станция") { selected = $0 }

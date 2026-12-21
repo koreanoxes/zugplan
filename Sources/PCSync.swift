@@ -313,6 +313,7 @@ struct PCSyncSettingsView: View {
                                 }
                             }
                         }
+                        .buttonStyle(.pressRow)
                     }
                 } header: {
                     Text("Компьютеры рядом")
@@ -333,8 +334,10 @@ struct PCSyncSettingsView: View {
 
                 Section {
                     Button("Проверить связь") { Task { await sync.test() } }
+                        .buttonStyle(.pressRow)
                         .disabled(address.isEmpty || sync.busy)
                     Button("Отправить поездки сейчас") { Task { await sync.push(force: true) } }
+                        .buttonStyle(.pressRow)
                         .disabled(address.isEmpty || sync.busy)
                     if !sync.status.isEmpty {
                         Text(sync.status)

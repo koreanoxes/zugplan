@@ -45,7 +45,7 @@ struct SettingsView: View {
                                     }
                                 }
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.press)
                         .accessibilityLabel(c.title)
                     }
                 }
@@ -96,6 +96,7 @@ struct SettingsView: View {
                     .autocorrectionDisabled()
                 if !baseURL.isEmpty {
                     Button("Сбросить на стандартный") { baseURL = "" }
+                        .buttonStyle(.pressRow)
                 }
             } header: {
                 Text("API-сервер")
@@ -107,6 +108,7 @@ struct SettingsView: View {
                 Button("Очистить недавние станции и маршруты", role: .destructive) {
                     favorites.clearRecents()
                 }
+                .buttonStyle(.pressRow)
             }
 
             Section("О приложении") {

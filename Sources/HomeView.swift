@@ -12,6 +12,7 @@ struct HomeView: View {
 
     @State private var date = Date()
     @State private var useNow = true
+    @State private var swapTurns = 0.0
     @State private var isArrival = false
     @State private var picker: PickerTarget?
     @State private var activeQuery: JourneyQuery?
@@ -92,15 +93,17 @@ struct HomeView: View {
                         let tmp = app.from
                         app.from = app.to
                         app.to = tmp
+                        swapTurns += 180
                     }
                 } label: {
                     Image(systemName: "arrow.up.arrow.down")
                         .font(.body.weight(.semibold))
                         .foregroundStyle(Theme.accent)
+                        .rotationEffect(.degrees(swapTurns))
                         .frame(width: 40, height: 40)
                         .background(Theme.accent.opacity(0.12), in: Circle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.press)
             }
 
             HStack(spacing: 8) {
@@ -113,12 +116,14 @@ struct HomeView: View {
                     chip(icon: isArrival ? "arrow.down.right" : "arrow.up.right",
                          text: isArrival ? "Прибытие" : "Отправление")
                 }
+                .menuStyle(.button)
+                .buttonStyle(.press)
                 Button {
                     withAnimation(.snappy) { useNow.toggle() }
                 } label: {
                     chip(icon: "clock", text: useNow ? "Сейчас" : "Выбрать время", active: !useNow)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.press)
                 Spacer(minLength: 0)
             }
             if !useNow {
@@ -136,7 +141,7 @@ struct HomeView: View {
                     .background(canSearch ? Theme.accent : Color(.systemGray3),
                                 in: RoundedRectangle(cornerRadius: 14, style: .continuous))
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.press)
             .disabled(!canSearch)
         }
         .padding(16)
@@ -161,7 +166,7 @@ struct HomeView: View {
             .padding(.vertical, 8)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.press)
     }
 
     private func chip(icon: String, text: String, active: Bool = false) -> some View {
@@ -186,7 +191,7 @@ struct HomeView: View {
                         Button { openStation = stop } label: {
                             StationTile(stop: stop)
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.press)
                     }
                 }
             }
@@ -213,7 +218,7 @@ struct HomeView: View {
                             .background(RoutePhotoBackground(from: route.from, to: route.to))
                             .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.press)
                 }
             }
         }

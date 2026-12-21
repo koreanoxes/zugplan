@@ -13,6 +13,12 @@ struct StationView: View {
     @State private var isLoading = false
     @State private var errorText: String?
     @State private var lastUpdate: Date?
+    private struct OpenTrip: Hashable {
+        let tripId: String
+        let line: Line?
+    }
+
+    @State private var openTrip: OpenTrip?
     @State private var showMap = false
     @State private var arrivals = false
 
@@ -37,11 +43,14 @@ struct StationView: View {
             }
             ForEach(departures) { dep in
                 if let tripId = dep.tripId {
-                    NavigationLink {
-                        TripView(tripId: tripId, line: dep.line, highlight: stop)
-                    } label: {
-                        DepartureRow(departure: dep)
+                    Button { openTrip = OpenTrip(tripId: tripId, line: dep.line) } label: {
+                        HStack(spacing: 8) {
+                            DepartureRow(departure: dep)
+                            RowChevron()
+                        }
+                        .foregroundStyle(Color.primary)
                     }
+                    .buttonStyle(.press)
                 } else {
                     DepartureRow(departure: dep)
                 }
@@ -70,7 +79,7 @@ struct StationView: View {
                 Button {
                     favorites.toggle(stop)
                 } label: {
-                    Image(systemName: favorites.isFavorite(stop) ? "bookmark.fill" : "bookmark")
+                    ToggleSymbol(on: favorites.isFavorite(stop), name: "bookmark")
                 }
                 Menu {
                     Button {
@@ -88,6 +97,9 @@ struct StationView: View {
                     Image(systemName: "ellipsis.circle")
                 }
             }
+        }
+        .navigationDestination(item: $openTrip) { t in
+            TripView(tripId: t.tripId, line: t.line, highlight: stop)
         }
         .sheet(isPresented: $showMap) { mapSheet }
         .refreshable { await load() }

@@ -60,11 +60,12 @@ struct StationPickerView: View {
         } label: {
             HStack {
                 Image(systemName: icon).foregroundStyle(.tint)
-                Text(stop.displayName).foregroundStyle(.primary)
+                Text(stop.displayName).foregroundStyle(Color.primary)
                 Spacer()
                 ProductIcons(products: stop.products)
             }
         }
+        .buttonStyle(.pressRow)
     }
 
     private func search() async {

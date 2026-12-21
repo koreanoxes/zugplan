@@ -122,7 +122,7 @@ struct TripView: View {
                                         .foregroundStyle(Theme.accent)
                                 }
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(.press)
                         } else {
                             Text(s.stop?.displayName ?? "")
                         }

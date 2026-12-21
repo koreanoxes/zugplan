@@ -60,7 +60,7 @@ struct JourneyDetailView: View {
                         tracking = LiveActivityManager.isTracking(journey)
                     }
                 } label: {
-                    Image(systemName: tracking ? "bell.fill" : "bell")
+                    ToggleSymbol(on: tracking, name: "bell")
                 }
                 ShareLink(item: shareText) {
                     Image(systemName: "square.and.arrow.up")
@@ -189,7 +189,7 @@ private struct LegBlock: View {
                                     .foregroundStyle(Theme.accent)
                             }
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.press)
                     } else {
                         LineBadge(line: leg.line, full: true, large: true)
                     }
@@ -235,7 +235,7 @@ private struct LegBlock: View {
                                     .foregroundStyle(Color.primary)
                             }
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.press)
                     }
                 }
                 .padding(.vertical, 8)
@@ -299,7 +299,7 @@ private struct LegBlock: View {
                             .foregroundStyle(Theme.accent)
                     }
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.press)
             } else {
                 Text(stop?.displayName ?? "").font(.title3.weight(.semibold))
             }
@@ -336,9 +336,12 @@ private struct WalkBand: View {
         } else {
             let distance = leg.distance.map { "\($0) м пешком" } ?? "Пешком"
             // нажатие открывает пеший маршрут в Apple Картах
-            GapBand(text: "\(distance) (≈\(minutes) мин)", minutes: minutes, icon: "figure.walk")
-                .contentShape(Rectangle())
-                .onTapGesture { if let mapsURL { openURL(mapsURL) } }
+            Button {
+                if let mapsURL { openURL(mapsURL) }
+            } label: {
+                GapBand(text: "\(distance) (≈\(minutes) мин)", minutes: minutes, icon: "figure.walk")
+            }
+            .buttonStyle(.press)
         }
     }
 }

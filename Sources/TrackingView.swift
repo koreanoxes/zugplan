@@ -31,6 +31,7 @@ struct TrackingView: View {
 
                 Section {
                     Button("Отключить все", role: .destructive) { tracking.endAll() }
+                        .buttonStyle(.pressTinted)
                         .frame(maxWidth: .infinity)
                 }
             }
@@ -43,6 +44,7 @@ struct TrackingView: View {
                     Text("Откройте поездку и нажмите 🔔 — она появится в Dynamic Island и здесь.")
                 } actions: {
                     Button("Найти поездку") { app.tab = .home }
+                        .buttonStyle(.pressTinted)
                 }
             }
         }
@@ -79,7 +81,7 @@ private struct TrackedRow: View {
                         .frame(width: 34, height: 34)
                         .background(Theme.late.opacity(0.12), in: Circle())
                 }
-                .buttonStyle(.borderless)
+                .buttonStyle(.pressTinted)
                 .accessibilityLabel("Отключить")
             }
 

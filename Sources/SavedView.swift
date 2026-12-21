@@ -35,6 +35,7 @@ struct SavedView: View {
                 }
             }
         }
+        .buttonStyle(.pressRow)
         .overlay {
             if favorites.savedRoutes.isEmpty && favorites.stops.isEmpty {
                 ContentUnavailableView("Пока пусто", systemImage: "bookmark",

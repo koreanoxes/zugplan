@@ -11,6 +11,8 @@ struct ConnectionsView: View {
     @State private var errorText: String?
     @State private var loaded = false
     @State private var editing: EditTarget?
+    @State private var opened: Journey?
+    @State private var swapTurns = 0.0
     @State private var reloadTask: Task<Void, Never>?
 
     init(query: JourneyQuery) {
@@ -36,15 +38,17 @@ struct ConnectionsView: View {
                         let f = query.from
                         query.from = query.to
                         query.to = f
+                        withAnimation(.snappy) { swapTurns += 180 }
                         reload()
                     } label: {
                         Image(systemName: "arrow.up.arrow.down")
                             .font(.body.weight(.semibold))
                             .foregroundStyle(Theme.accent)
+                            .rotationEffect(.degrees(swapTurns))
                             .frame(width: 36, height: 36)
                             .background(Theme.accent.opacity(0.12), in: Circle())
                     }
-                    .buttonStyle(.borderless)
+                    .buttonStyle(.pressTinted)
                 }
 
                 HStack(spacing: 8) {
@@ -61,6 +65,8 @@ struct ConnectionsView: View {
                         }
                         .font(.subheadline.weight(.medium))
                     }
+                    .menuStyle(.button)
+                    .buttonStyle(.pressTinted)
                     Spacer(minLength: 4)
                     DatePicker("", selection: Binding(get: { query.date },
                                                       set: { query.date = $0; reloadDebounced() }))
@@ -71,7 +77,7 @@ struct ConnectionsView: View {
                         reload()
                     }
                     .font(.subheadline.weight(.semibold))
-                    .buttonStyle(.borderless)
+                    .buttonStyle(.pressTinted)
                 }
             }
 
@@ -81,11 +87,14 @@ struct ConnectionsView: View {
             // Каждая поездка — отдельный блок, чтобы они не сливались
             ForEach(journeys) { journey in
                 Section {
-                    NavigationLink {
-                        JourneyDetailView(journey: journey)
-                    } label: {
-                        ConnectionRow(journey: journey)
+                    Button { opened = journey } label: {
+                        HStack(spacing: 10) {
+                            ConnectionRow(journey: journey)
+                            RowChevron()
+                        }
+                        .foregroundStyle(Color.primary)
                     }
+                    .buttonStyle(.press)
                     .listRowBackground(RoutePhotoBackground(from: query.from, to: query.to))
                 }
             }
@@ -125,9 +134,13 @@ struct ConnectionsView: View {
                 Button {
                     favorites.toggleSavedRoute(query.from, query.to)
                 } label: {
-                    Image(systemName: favorites.isSavedRoute(query.from, query.to) ? "bookmark.fill" : "bookmark")
+                    ToggleSymbol(on: favorites.isSavedRoute(query.from, query.to), name: "bookmark")
                 }
             }
+        }
+        .navigationDestination(isPresented: Binding(get: { opened != nil },
+                                                    set: { if !$0 { opened = nil } })) {
+            if let opened { JourneyDetailView(journey: opened) }
         }
         .sheet(item: $editing) { target in
             StationPickerView(title: target == .from ? "Откуда" : "Куда") { stop in
@@ -159,7 +172,7 @@ struct ConnectionsView: View {
             .padding(.vertical, 9)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.borderless)
+        .buttonStyle(.pressTinted)
     }
 
     private func reload() {
@@ -186,6 +199,7 @@ struct ConnectionsView: View {
                 .font(.body.weight(.semibold))
                 .frame(maxWidth: .infinity)
         }
+        .buttonStyle(.pressRow)
         .disabled(isLoading)
     }
 

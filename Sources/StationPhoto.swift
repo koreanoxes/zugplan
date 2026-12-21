@@ -1,3 +1,5 @@
+import MapKit
+import Network
 import SwiftUI
 import UIKit
 
@@ -6,11 +8,30 @@ import UIKit
 enum PhotoSettings {
     static let enabledKey = "stationPhotos"
     static let wifiOnlyKey = "photosWifiOnly"
+    /// Нет фото в Википедии — показывать панораму улицы Apple
+    static let streetKey = "photosStreet"
 }
 
 struct StationPhotoResult: @unchecked Sendable {
     let image: UIImage
     let title: String
+    var isStreet = false
+
+    var credit: String { isStreet ? "Панорама улицы: Apple Look Around" : "Фото: Википедия · \(title)" }
+}
+
+/// Панорама улицы у остановки (Apple Look Around) — запасной вариант, если фото нет.
+@MainActor
+enum StreetView {
+    /// nil — у Apple здесь нет панорамы; ошибка — нет сети, попробуем позже
+    static func image(latitude: Double, longitude: Double) async throws -> UIImage? {
+        let request = MKLookAroundSceneRequest(
+            coordinate: CLLocationCoordinate2D(latitude: latitude, longitude: longitude))
+        guard let scene = try await request.scene else { return nil }
+        let options = MKLookAroundSnapshotter.Options()
+        options.size = CGSize(width: 400, height: 260)
+        return try await MKLookAroundSnapshotter(scene: scene, options: options).snapshot.image
+    }
 }
 
 actor StationPhotos {
@@ -19,6 +40,8 @@ actor StationPhotos {
     private var cache: [String: StationPhotoResult] = [:]
     /// Станции, для которых Википедия точно ничего не нашла
     private var misses: Set<String> = []
+    private var streetCache: [String: StationPhotoResult] = [:]
+    private var streetMisses: Set<String> = []
 
     private struct WikiResponse: Decodable {
         struct Query: Decodable { let pages: [String: Page] }
@@ -36,16 +59,56 @@ actor StationPhotos {
     /// Запросы, которые уже идут: много строк списка просят одну и ту же станцию
     private var inflight: [String: Task<StationPhotoResult?, Never>] = [:]
 
-    func photo(for stop: Stop, allowCellular: Bool) async -> StationPhotoResult? {
+    /// Сначала фото из Википедии; если его точно нет и это разрешено — панорама улицы.
+    func photo(for stop: Stop, allowCellular: Bool, street: Bool) async -> StationPhotoResult? {
         let key = stop.key
         if let hit = cache[key] { return hit }
-        if misses.contains(key) { return nil }
-        if let running = inflight[key] { return await running.value }
-        let task = Task { await self.load(stop, key: key, allowCellular: allowCellular) }
-        inflight[key] = task
+        if !misses.contains(key) {
+            let found = await shared("wiki-" + key) {
+                await self.load(stop, key: key, allowCellular: allowCellular)
+            }
+            if let found { return found }
+        }
+        guard street, misses.contains(key) else { return nil }
+        if let hit = streetCache[key] { return hit }
+        if streetMisses.contains(key) { return nil }
+        return await shared("street-" + key) {
+            await self.loadStreet(stop, key: key, allowCellular: allowCellular)
+        }
+    }
+
+    private func shared(_ id: String,
+                        _ work: @escaping @Sendable () async -> StationPhotoResult?) async -> StationPhotoResult? {
+        if let running = inflight[id] { return await running.value }
+        let task = Task { await work() }
+        inflight[id] = task
         let result = await task.value
-        inflight[key] = nil
+        inflight[id] = nil
         return result
+    }
+
+    private func loadStreet(_ stop: Stop, key: String, allowCellular: Bool) async -> StationPhotoResult? {
+        guard let lat = stop.latitude, let lon = stop.longitude else { return nil }
+        // MapKit не умеет «только Wi-Fi», поэтому проверяем сеть сами
+        if !allowCellular, await !Self.onWifi() { return nil }
+        do {
+            guard let image = try await StreetView.image(latitude: lat, longitude: lon) else {
+                streetMisses.insert(key)
+                return nil
+            }
+            let result = StationPhotoResult(image: image, title: stop.displayName, isStreet: true)
+            streetCache[key] = result
+            return result
+        } catch {
+            return nil
+        }
+    }
+
+    private static func onWifi() async -> Bool {
+        for await path in NWPathMonitor() {
+            return path.status == .satisfied && !path.isExpensive
+        }
+        return false
     }
 
     private func load(_ stop: Stop, key: String, allowCellular: Bool) async -> StationPhotoResult? {
@@ -111,6 +174,7 @@ struct FadedStationPhoto: View {
 
     @AppStorage(PhotoSettings.enabledKey) private var enabled = true
     @AppStorage(PhotoSettings.wifiOnlyKey) private var wifiOnly = false
+    @AppStorage(PhotoSettings.streetKey) private var street = true
     @Environment(\.colorScheme) private var scheme
     @AppStorage(PhotoCut.key) private var cut = PhotoCut.diagonal.rawValue
     @State private var photo: StationPhotoResult?
@@ -151,9 +215,9 @@ struct FadedStationPhoto: View {
             }
         }
         .allowsHitTesting(false)
-        .task(id: "\(enabled)-\(wifiOnly)-\(stop?.key ?? "")") {
+        .task(id: "\(enabled)-\(wifiOnly)-\(street)-\(stop?.key ?? "")") {
             guard enabled, let stop else { photo = nil; return }
-            let result = await StationPhotos.shared.photo(for: stop, allowCellular: !wifiOnly)
+            let result = await StationPhotos.shared.photo(for: stop, allowCellular: !wifiOnly, street: street)
             withAnimation(.easeOut(duration: 0.3)) { photo = result }
         }
     }
@@ -208,6 +272,7 @@ struct StationPhotoHeader: View {
 
     @AppStorage(PhotoSettings.enabledKey) private var enabled = true
     @AppStorage(PhotoSettings.wifiOnlyKey) private var wifiOnly = false
+    @AppStorage(PhotoSettings.streetKey) private var street = true
     @State private var photo: StationPhotoResult?
 
     var body: some View {
@@ -222,7 +287,7 @@ struct StationPhotoHeader: View {
                         .clipped()
                     LinearGradient(colors: [.clear, .black.opacity(0.55)],
                                    startPoint: .center, endPoint: .bottom)
-                    Text("Фото: Википедия · \(photo.title)")
+                    Text(photo.credit)
                         .font(.caption2)
                         .foregroundStyle(.white.opacity(0.85))
                         .padding(8)
@@ -231,9 +296,9 @@ struct StationPhotoHeader: View {
                 .transition(.opacity)
             }
         }
-        .task(id: "\(enabled)-\(wifiOnly)-\(stop.key)") {
+        .task(id: "\(enabled)-\(wifiOnly)-\(street)-\(stop.key)") {
             guard enabled else { photo = nil; return }
-            let result = await StationPhotos.shared.photo(for: stop, allowCellular: !wifiOnly)
+            let result = await StationPhotos.shared.photo(for: stop, allowCellular: !wifiOnly, street: street)
             withAnimation(.easeOut(duration: 0.25)) { photo = result }
         }
     }

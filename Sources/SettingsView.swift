@@ -7,6 +7,7 @@ struct SettingsView: View {
     @AppStorage("textSize") private var textSize = TextSize.compact.rawValue
     @AppStorage(PhotoSettings.enabledKey) private var photosEnabled = true
     @AppStorage(PhotoSettings.wifiOnlyKey) private var photosWifiOnly = false
+    @AppStorage(PhotoSettings.streetKey) private var photosStreet = true
     @AppStorage(Theme.accentKey) private var accent = AccentChoice.blue.rawValue
     @AppStorage(PhotoCut.key) private var photoCut = PhotoCut.diagonal.rawValue
 
@@ -64,6 +65,8 @@ struct SettingsView: View {
 
             Section {
                 Toggle("Показывать фото станций", isOn: $photosEnabled)
+                Toggle("Если фото нет — панорама улицы", isOn: $photosStreet)
+                    .disabled(!photosEnabled)
                 Toggle("Только по Wi-Fi", isOn: $photosWifiOnly)
                     .disabled(!photosEnabled)
                 Picker("Край фото в поездках", selection: $photoCut) {
@@ -73,7 +76,7 @@ struct SettingsView: View {
             } header: {
                 Text("Фото станций")
             } footer: {
-                Text("Фото из Википедии, ~100 КБ на станцию, загружаются один раз и хранятся в памяти.")
+                Text("Фото из Википедии, ~100 КБ на станцию. Если его нет, показывается панорама улицы Apple. Загружаются один раз и хранятся в памяти.")
             }
 
             Section {

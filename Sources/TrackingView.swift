@@ -4,6 +4,7 @@ import SwiftUI
 struct TrackingView: View {
     @EnvironmentObject private var tracking: TrackingStore
     @EnvironmentObject private var app: AppState
+    @State private var note: String?
 
     var body: some View {
         List {
@@ -26,7 +27,7 @@ struct TrackingView: View {
                             }
                     }
                 } footer: {
-                    Text("Эти поездки показываются в Dynamic Island и на экране блокировки. iOS сама убирает их примерно через 8 часов.")
+                    Text((note.map { $0 + "\n" } ?? "") + "Эти поездки показываются в Dynamic Island и на экране блокировки. iOS сама убирает их примерно через 8 часов.")
                 }
 
                 Section {
@@ -49,7 +50,11 @@ struct TrackingView: View {
             }
         }
         .navigationTitle("Слежу")
-        .refreshable { tracking.refresh() }
+        .refreshable {
+            // отдельная задача: перерисовка списка не должна отменить загрузку
+            let ok = await Task { await tracking.reload() }.value
+            note = ok ? "Обновлено в \(Date().hm)" : "Не всё удалось обновить. Проверьте интернет и потяните ещё раз."
+        }
         .onAppear { tracking.refresh() }
     }
 }

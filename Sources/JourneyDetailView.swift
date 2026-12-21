@@ -1,7 +1,14 @@
 ﻿import SwiftUI
 
 struct JourneyDetailView: View {
-    let journey: Journey
+    /// Меняется при обновлении: потянуть вниз
+    @State private var journey: Journey
+    @State private var updateNote: String?
+    @State private var updateFailed = false
+
+    init(journey: Journey) {
+        _journey = State(initialValue: journey)
+    }
 
     @EnvironmentObject private var trackingStore: TrackingStore
     @State private var tracking = false
@@ -25,10 +32,12 @@ struct JourneyDetailView: View {
                     VStack(spacing: 0) {
                         ForEach(Array(journey.legs.enumerated()), id: \.offset) { index, leg in
                             if leg.isWalking {
-                                WalkBand(leg: leg, transferMinutes: walkTransfer(at: index))
+                                WalkBand(leg: leg, transferMinutes: walkTransfer(at: index),
+                                         missed: walkTransfer(at: index) != nil && missed(before: index + 1))
                             } else {
                                 if let gap = transferGap(before: index) {
-                                    GapBand(text: gap < 5 ? "Пересадка · мало времени" : "Пересадка",
+                                    GapBand(text: missed(before: index) ? "Пересадка · можно не успеть"
+                                                : gap < 5 ? "Пересадка · мало времени" : "Пересадка",
                                             minutes: gap, warning: gap < 5)
                                 }
                                 LegBlock(leg: leg, now: ctx.date)
@@ -39,6 +48,10 @@ struct JourneyDetailView: View {
                 }
             }
             .padding(.bottom, 24)
+        }
+        .refreshable {
+            // отдельная задача: перерисовка экрана не должна отменить загрузку
+            await Task { await reload() }.value
         }
         .background(Color(.systemBackground))
         .navigationTitle("Детали поездки")
@@ -77,6 +90,26 @@ struct JourneyDetailView: View {
         }
     }
 
+    private func reload() async {
+        let result = await JourneyRefresher.refresh(journey)
+        if result.updated > 0 {
+            withAnimation(.snappy) { journey = result.journey }
+            if LiveActivityManager.isTracking(result.journey) {
+                await LiveActivityManager.update(journey: result.journey)
+                trackingStore.refresh()
+                Task { await PCSync.shared.push() }
+            }
+        }
+        updateFailed = result.failed > 0
+        if result.failed == 0 {
+            updateNote = "Обновлено в \(Date().hm)"
+        } else if result.updated > 0 {
+            updateNote = "Обновлено не всё: \(result.updated) из \(result.updated + result.failed)"
+        } else {
+            updateNote = "Не удалось обновить. Проверьте интернет."
+        }
+    }
+
     /// Шапка: дата, длительность, пересадки, полоска маршрута
     private var summary: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -110,8 +143,22 @@ struct JourneyDetailView: View {
             }
             .font(.footnote)
             .foregroundStyle(.secondary)
+
+            if let updateNote {
+                Label(updateNote, systemImage: updateFailed ? "exclamationmark.triangle" : "arrow.clockwise")
+                    .font(.footnote)
+                    .foregroundStyle(updateFailed ? Color.orange : Color.secondary)
+            }
         }
         .padding(16)
+    }
+
+    /// После обновления может оказаться, что следующий транспорт уходит раньше, чем мы до него доберёмся
+    private func missed(before index: Int) -> Bool {
+        guard index > 0, index < journey.legs.count,
+              let ready = journey.legs[index - 1].arrival ?? journey.legs[index - 1].plannedArrival,
+              let dep = journey.legs[index].departure ?? journey.legs[index].plannedDeparture else { return false }
+        return dep < ready
     }
 
     /// Минуты между двумя поездками подряд (если между ними нет пешего отрезка)
@@ -325,6 +372,7 @@ private struct WalkBand: View {
     let leg: Leg
     /// Слева показываем время на пересадку, а сколько идти — в тексте
     let transferMinutes: Int?
+    var missed = false
     @Environment(\.openURL) private var openURL
 
     private var minutes: Int {
@@ -344,14 +392,16 @@ private struct WalkBand: View {
 
     var body: some View {
         if leg.origin?.key == leg.destination?.key {
-            GapBand(text: "Пересадка", minutes: transferMinutes ?? minutes)
+            GapBand(text: missed ? "Пересадка · можно не успеть" : "Пересадка",
+                    minutes: transferMinutes ?? minutes, warning: missed)
         } else {
             let distance = leg.distance.map { "\($0) м пешком" } ?? "Пешком"
             // нажатие открывает пеший маршрут в Apple Картах
             Button {
                 if let mapsURL { openURL(mapsURL) }
             } label: {
-                GapBand(text: "\(distance) (≈\(minutes) мин)", minutes: transferMinutes ?? minutes, icon: "figure.walk")
+                GapBand(text: "\(distance) (≈\(minutes) мин)" + (missed ? " · можно не успеть" : ""),
+                        minutes: transferMinutes ?? minutes, icon: "figure.walk", warning: missed)
             }
             .buttonStyle(.press)
         }

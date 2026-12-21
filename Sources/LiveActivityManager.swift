@@ -33,7 +33,8 @@ enum LiveActivityManager {
     static func key(for journey: Journey) -> String { journey.id }
 
     static func isTracking(_ journey: Journey) -> Bool {
-        activities.contains { $0.attributes.journeyKey == key(for: journey) && $0.activityState == .active }
+        activities.contains { $0.attributes.journeyKey == key(for: journey)
+            && ($0.activityState == .active || $0.activityState == .stale) }
     }
 
     /// Начать отслеживание поездки в Dynamic Island / на экране блокировки.
@@ -44,8 +45,7 @@ enum LiveActivityManager {
         }
         guard let first = journey.rideLegs.first,
               let last = journey.rideLegs.last,
-              let dep = first.departure ?? first.plannedDeparture,
-              let arr = last.arrival ?? last.plannedArrival else {
+              let state = contentState(for: journey) else {
             throw APIError(message: "В этой поездке нет данных для отслеживания.")
         }
 
@@ -60,7 +60,35 @@ enum LiveActivityManager {
             fromName: first.origin?.displayName ?? "",
             toName: last.destination?.displayName ?? "",
             changes: journey.changes,
-            journeyKey: key(for: journey),
+            journeyKey: key(for: journey)
+        )
+        // staleDate = ближайшая смена (отправление/прибытие): iOS перерисует остров в этот момент
+        PCSync.remember(journey, key: key(for: journey))
+        TrackedJourneys.save(journey, key: key(for: journey))
+        do {
+            _ = try Activity.request(attributes: attributes,
+                                     content: ActivityContent(state: state,
+                                                              staleDate: state.legs?.nextChange(after: Date()) ?? state.departure),
+                                     pushType: nil)
+        } catch {
+            throw APIError(message: "iOS не разрешила ещё одну Live Activity (обычно не больше 5 сразу). Отключите лишние на вкладке «Слежу».")
+        }
+    }
+
+    /// Изменяемая часть активности: времена, пути, отмены
+    private static func contentState(for journey: Journey) -> TripActivityAttributes.ContentState? {
+        guard let first = journey.rideLegs.first,
+              let last = journey.rideLegs.last,
+              let dep = first.departure ?? first.plannedDeparture,
+              let arr = last.arrival ?? last.plannedArrival else { return nil }
+        return .init(
+            departure: dep,
+            plannedDeparture: first.plannedDeparture ?? dep,
+            arrival: arr,
+            plannedArrival: last.plannedArrival ?? arr,
+            platform: first.departurePlatform ?? first.plannedDeparturePlatform,
+            cancelled: journey.isCancelled,
+            realtime: journey.realtime,
             legs: journey.rideLegs.compactMap { l -> TripLegInfo? in
                 guard let d = l.departure ?? l.plannedDeparture,
                       let a = l.arrival ?? l.plannedArrival else { return nil }
@@ -71,25 +99,20 @@ enum LiveActivityManager {
                                    platform: l.departurePlatform ?? l.plannedDeparturePlatform)
             }
         )
-        let state = TripActivityAttributes.ContentState(
-            departure: dep,
-            plannedDeparture: first.plannedDeparture ?? dep,
-            arrival: arr,
-            plannedArrival: last.plannedArrival ?? arr,
-            platform: first.departurePlatform ?? first.plannedDeparturePlatform,
-            cancelled: journey.isCancelled,
-            realtime: journey.realtime
-        )
-        // staleDate = ближайшая смена (отправление/прибытие): iOS перерисует остров в этот момент
-        PCSync.remember(journey, key: key(for: journey))
-        TrackedJourneys.save(journey, key: key(for: journey))
-        do {
-            _ = try Activity.request(attributes: attributes,
-                                     content: ActivityContent(state: state,
-                                                              staleDate: attributes.nextChange(after: Date()) ?? dep),
-                                     pushType: nil)
-        } catch {
-            throw APIError(message: "iOS не разрешила ещё одну Live Activity (обычно не больше 5 сразу). Отключите лишние на вкладке «Слежу».")
+    }
+
+    /// Показать свежие данные в острове и запомнить их для «Слежу» и ПК
+    static func update(journey: Journey) async {
+        let k = key(for: journey)
+        guard let state = contentState(for: journey) else { return }
+        let mine = activities.filter {
+            $0.attributes.journeyKey == k && ($0.activityState == .active || $0.activityState == .stale)
+        }
+        guard !mine.isEmpty else { return }
+        PCSync.remember(journey, key: k)
+        TrackedJourneys.save(journey, key: k)
+        for a in mine {
+            await a.update(ActivityContent(state: state, staleDate: state.legs?.nextChange(after: Date())))
         }
     }
 
@@ -116,7 +139,7 @@ enum LiveActivityManager {
     static func advance() async {
         let now = Date()
         for a in activities where a.activityState == .active || a.activityState == .stale {
-            guard let next = a.attributes.nextChange(after: now) else { continue }
+            guard let next = (a.content.state.legs ?? a.attributes.legs)?.nextChange(after: now) else { continue }
             if a.content.staleDate != next {
                 await a.update(ActivityContent(state: a.content.state, staleDate: next))
             }
@@ -174,6 +197,20 @@ final class TrackingStore: ObservableObject {
         if Set(items.map(\.id)) != previous {
             Task { await PCSync.shared.push() }
         }
+    }
+
+    /// Потянули вниз: свежие данные для всех отслеживаемых поездок. false — что-то не загрузилось
+    func reload() async -> Bool {
+        var ok = true
+        for item in items {
+            guard let journey = TrackedJourneys.journey(for: item.attributes.journeyKey) else { continue }
+            let result = await JourneyRefresher.refresh(journey)
+            if result.failed > 0 { ok = false }
+            if result.updated > 0 { await LiveActivityManager.update(journey: result.journey) }
+        }
+        refresh()
+        await PCSync.shared.push()
+        return ok
     }
 
     func end(_ item: Item) {

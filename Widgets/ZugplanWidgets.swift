@@ -56,7 +56,7 @@ private struct Focus {
 
     init(_ context: ActivityViewContext<TripActivityAttributes>, now: Date = Date()) {
         let a = context.attributes
-        if let legs = a.legs, let i = a.currentLegIndex(at: now) {
+        if let legs = context.legs, let i = legs.currentIndex(at: now) {
             let leg = legs[i]
             line = leg.line
             product = leg.product
@@ -82,6 +82,10 @@ private struct Focus {
             label = departed ? "До прибытия" : "До отправления"
         }
     }
+}
+
+private extension ActivityViewContext where Attributes == TripActivityAttributes {
+    var legs: [TripLegInfo]? { state.legs ?? attributes.legs }
 }
 
 private func ZugplanWidgets_color(_ hex: String?) -> Color { color(hex: hex) }
@@ -193,7 +197,7 @@ private struct TripProgress: View {
     let tint: Color
 
     var body: some View {
-        if let legs = context.attributes.legs, legs.count > 1 {
+        if let legs = context.legs, legs.count > 1 {
             GeometryReader { geo in
                 let gaps = legs.count - 1
                 let dot: CGFloat = 4, spacing: CGFloat = 3
@@ -335,7 +339,7 @@ struct TripLiveActivity: Widget {
                                 .foregroundStyle(focus.color)
                         }
                         TripProgress(context: context, tint: focus.color)
-                        if let legs = context.attributes.legs, legs.count > 1 {
+                        if let legs = context.legs, legs.count > 1 {
                             // в острове мало места: две следующие пересадки в одну строку
                             LegList(legs: legs, current: focus.index, maxRows: 2, compact: true)
                         } else {
@@ -419,7 +423,7 @@ private struct LockScreenView: View {
             }
             .font(.caption)
             TripProgress(context: context, tint: focus.color)
-            if let legs = context.attributes.legs, legs.count > 1 {
+            if let legs = context.legs, legs.count > 1 {
                 LegList(legs: legs, current: focus.index, maxRows: 2, compact: true)
             }
         }

@@ -26,6 +26,8 @@ struct TripActivityAttributes: ActivityAttributes {
         var platform: String?
         var cancelled: Bool
         var realtime: Bool
+        /// Все части поездки по порядку; здесь, а не в атрибутах, чтобы их можно было обновить
+        var legs: [TripLegInfo]?
     }
 
     var lineName: String
@@ -37,21 +39,18 @@ struct TripActivityAttributes: ActivityAttributes {
     var changes: Int
     /// Какая это поездка — чтобы не включить одну и ту же дважды
     var journeyKey: String?
-    /// Все части поездки по порядку (у старых активностей — нет)
+    /// Части поездки у активностей, включённых до версии 3.2
     var legs: [TripLegInfo]?
 }
 
-extension TripActivityAttributes {
+extension Array where Element == TripLegInfo {
     /// Какой транспорт сейчас главный: ещё не уехавший или тот, в котором едем
-    func currentLegIndex(at now: Date) -> Int? {
-        guard let legs, !legs.isEmpty else { return nil }
-        if let i = legs.firstIndex(where: { $0.arrival > now }) { return i }
-        return legs.count - 1
+    func currentIndex(at now: Date) -> Int? {
+        firstIndex { $0.arrival > now } ?? indices.last
     }
 
     /// Следующий момент, когда картинка должна смениться (отправление или прибытие)
     func nextChange(after now: Date) -> Date? {
-        guard let legs else { return nil }
-        return legs.flatMap { [$0.departure, $0.arrival] }.filter { $0 > now }.min()
+        flatMap { [$0.departure, $0.arrival] }.filter { $0 > now }.min()
     }
 }

@@ -34,6 +34,8 @@ struct BoardView: View {
             }
         }
         .buttonStyle(.pressRow)
+        .animation(.snappy, value: favorites.stops.map(\.key))
+        .animation(.snappy, value: favorites.recents.map(\.key))
         .navigationTitle("Табло")
         .sheet(isPresented: $showPicker) {
             StationPickerView(title: "Станция") { selected = $0 }

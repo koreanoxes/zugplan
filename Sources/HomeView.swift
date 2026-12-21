@@ -23,11 +23,13 @@ struct HomeView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 22) {
-                greeting
-                searchCard
-                if !favorites.stops.isEmpty { savedStations }
-                if !favorites.recentRoutes.isEmpty { recentRoutes }
+                greeting.appearIn(0)
+                searchCard.appearIn(1)
+                if !favorites.stops.isEmpty { savedStations.appearIn(2) }
+                if !favorites.recentRoutes.isEmpty { recentRoutes.appearIn(3) }
             }
+            .animation(.snappy, value: favorites.stops.map(\.key))
+            .animation(.snappy, value: favorites.recentRoutes.map(\.key))
             .padding(.horizontal, 16)
             .padding(.bottom, 24)
         }
@@ -140,6 +142,7 @@ struct HomeView: View {
                     .padding(.vertical, 14)
                     .background(canSearch ? Theme.accent : Color(.systemGray3),
                                 in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .animation(.easeInOut(duration: 0.25), value: canSearch)
             }
             .buttonStyle(.press)
             .disabled(!canSearch)
@@ -161,6 +164,8 @@ struct HomeView: View {
                     .font(.body.weight(stop == nil ? .regular : .semibold))
                     .foregroundStyle(stop == nil ? Color.secondary : Color.primary)
                     .lineLimit(1)
+                    .contentTransition(.opacity)
+                    .animation(.snappy, value: stop?.key)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.vertical, 8)
@@ -172,7 +177,9 @@ struct HomeView: View {
     private func chip(icon: String, text: String, active: Bool = false) -> some View {
         HStack(spacing: 5) {
             Image(systemName: icon).font(.caption.weight(.semibold))
-            Text(text).font(.subheadline.weight(.medium))
+                .contentTransition(.symbolEffect(.replace))
+                .animation(.snappy, value: icon)
+            Text(text).font(.subheadline.weight(.medium)).rolling(text)
         }
         .foregroundStyle(active ? Theme.accent : Color.primary)
         .padding(.horizontal, 12)

@@ -348,6 +348,9 @@ struct PCSyncSettingsView: View {
             }
         }
         .navigationTitle("Компьютер")
+        .animation(.snappy, value: enabled)
+        .animation(.snappy, value: sync.found)
+        .animation(.snappy, value: sync.status)
         .onAppear { if enabled { sync.startBrowsing() } }
         .onChange(of: enabled) { _, on in
             if on { sync.startBrowsing() } else { sync.stopBrowsing() }

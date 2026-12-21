@@ -28,9 +28,10 @@ struct JourneyDetailView: View {
                 summary
                 Divider()
 
-                TimelineView(.periodic(from: .now, by: 30)) { ctx in
+                TimelineView(.periodic(from: .now, by: 10)) { ctx in
                     VStack(spacing: 0) {
                         ForEach(Array(journey.legs.enumerated()), id: \.offset) { index, leg in
+                            Group {
                             if leg.isWalking {
                                 WalkBand(leg: leg, transferMinutes: walkTransfer(at: index),
                                          missed: walkTransfer(at: index) != nil && missed(before: index + 1))
@@ -42,6 +43,8 @@ struct JourneyDetailView: View {
                                 }
                                 LegBlock(leg: leg, now: ctx.date)
                             }
+                            }
+                            .appearIn(index)
                             Divider()
                         }
                     }
@@ -100,13 +103,15 @@ struct JourneyDetailView: View {
                 Task { await PCSync.shared.push() }
             }
         }
-        updateFailed = result.failed > 0
-        if result.failed == 0 {
-            updateNote = "Обновлено в \(Date().hm)"
-        } else if result.updated > 0 {
-            updateNote = "Обновлено не всё: \(result.updated) из \(result.updated + result.failed)"
-        } else {
-            updateNote = "Не удалось обновить. Проверьте интернет."
+        withAnimation(.snappy) {
+            updateFailed = result.failed > 0
+            if result.failed == 0 {
+                updateNote = "Обновлено в \(Date().hm)"
+            } else if result.updated > 0 {
+                updateNote = "Обновлено не всё: \(result.updated) из \(result.updated + result.failed)"
+            } else {
+                updateNote = "Не удалось обновить. Проверьте интернет."
+            }
         }
     }
 
@@ -217,9 +222,8 @@ private struct LegBlock: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            VStack(spacing: 0) {
             // Отправление
-            TimelineRow(marker: .start, color: color, lineHidden: !expanded) {
+            TimelineRow(marker: .start, color: color, lineHidden: true) {
                 TimeStack(planned: leg.plannedDeparture, actual: leg.departure,
                           realtime: leg.realtime, cancelled: leg.isCancelled, large: true)
             } content: {
@@ -229,7 +233,7 @@ private struct LegBlock: View {
             }
 
             // Поезд / автобус
-            TimelineRow(marker: .line, color: color, lineHidden: !expanded) {
+            TimelineRow(marker: .line, color: color, lineHidden: true) {
                 Text(durationText(legDuration))
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
@@ -283,10 +287,11 @@ private struct LegBlock: View {
 
                     if !intermediate.isEmpty {
                         Button {
-                            withAnimation(.snappy) { expanded.toggle() }
+                            withAnimation(.snappy(duration: 0.4)) { expanded.toggle() }
                         } label: {
                             HStack(spacing: 10) {
-                                Image(systemName: expanded ? "chevron.up" : "chevron.down")
+                                Image(systemName: "chevron.down")
+                                    .rotationEffect(.degrees(expanded ? -180 : 0))
                                     .foregroundStyle(Theme.accent)
                                     .font(.subheadline.weight(.semibold))
                                 Text(stopsText(intermediate.count))
@@ -299,18 +304,10 @@ private struct LegBlock: View {
                 .padding(.vertical, 8)
             }
 
-            }
-            .overlay(alignment: .topLeading) {
-                // остановки свёрнуты — одна линия, которая заполняется по мере пути
-                if !expanded {
-                    LegProgressLine(color: baseColor, start: depTime, end: arrTime)
-                }
-            }
-
             // Промежуточные остановки
             if expanded {
-                ForEach(Array(intermediate.enumerated()), id: \.offset) { _, s in
-                    TimelineRow(marker: .stop, color: tint(after: s.departure ?? s.plannedDeparture ?? s.arrival)) {
+                ForEach(Array(intermediate.enumerated()), id: \.offset) { i, s in
+                    TimelineRow(marker: .stop, color: tint(after: stopTime(s)), lineHidden: true) {
                         TimeStack(planned: s.plannedDeparture ?? s.plannedArrival,
                                   actual: s.departure ?? s.arrival,
                                   realtime: leg.realtime, cancelled: s.cancelled == true)
@@ -324,11 +321,13 @@ private struct LegBlock: View {
                             }
                         }
                     }
+                    .anchorPreference(key: RowAnchors.self, value: .bounds) { [i: $0] }
+                    .transition(.stopRow(i))
                 }
             }
 
             // Прибытие
-            TimelineRow(marker: .end, color: tint(after: arrTime), lineHidden: !expanded) {
+            TimelineRow(marker: .end, color: tint(after: arrTime), lineHidden: true) {
                 TimeStack(planned: leg.plannedArrival, actual: leg.arrival,
                           realtime: leg.realtime, cancelled: leg.isCancelled, large: true)
             } content: {
@@ -336,9 +335,38 @@ private struct LegBlock: View {
                                                                      planned: leg.plannedArrivalPlatform,
                                                                      realtime: leg.realtime))
             }
+            .anchorPreference(key: RowAnchors.self, value: .bounds) { [LegLine.endRow: $0] }
         }
+        .backgroundPreferenceValue(RowAnchors.self) { anchors in
+            GeometryReader { geo in
+                if let end = anchors[LegLine.endRow] {
+                    // верхний край кружка прибытия — на 6 ниже начала строки
+                    let bottom = geo[end].minY + 6
+                    LegLine(color: baseColor, bottom: bottom,
+                            fill: fillEnd(bottom: bottom) { i in anchors[i].map { geo[$0].minY } }, now: now)
+                }
+            }
+        }
+        .animation(.easeInOut(duration: 0.8), value: now)
         .padding(.top, 16)
         .background(Theme.block)
+    }
+
+    private func stopTime(_ s: Stopover) -> Date? {
+        s.departure ?? s.plannedDeparture ?? s.arrival ?? s.plannedArrival
+    }
+
+    /// Свёрнуто — доля пути по времени; развёрнуто — до ближайшей ещё не пройденной остановки
+    private func fillEnd(bottom: CGFloat, rowTop: (Int) -> CGFloat?) -> CGFloat {
+        guard let start = depTime, start <= now else { return LegLine.top }
+        if expanded, !intermediate.isEmpty {
+            guard let next = intermediate.firstIndex(where: { (stopTime($0) ?? .distantFuture) > now }),
+                  let y = rowTop(next) else { return bottom }
+            return y + 11 // верхний край точки остановки
+        }
+        guard let end = arrTime, end > start else { return bottom }
+        let done = min(now.timeIntervalSince(start) / end.timeIntervalSince(start), 1)
+        return LegLine.top + (bottom - LegLine.top) * CGFloat(done)
     }
 
     private func stopsText(_ n: Int) -> String {
@@ -426,6 +454,7 @@ private struct GapBand: View {
     var body: some View {
         TimelineRow(marker: .line, color: Theme.rail, dotted: true) {
             Text("\(minutes) мин")
+                .rolling(minutes)
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
                 .padding(.top, 18)
@@ -492,6 +521,7 @@ struct RouteBar: View {
                             Capsule().fill(seg.color.opacity(seg.walking ? 0.25 : 0.35))
                             Capsule().fill(seg.color.opacity(seg.walking ? 0.6 : 1))
                                 .frame(width: w * CGFloat(progress(seg, now: ctx.date)))
+                                .animation(.easeInOut(duration: 0.8), value: ctx.date)
                         }
                         .frame(width: w, height: h)
                     }
@@ -511,7 +541,7 @@ struct TimelineRow<Left: View, Content: View>: View {
     let marker: TimelineMarker
     var color: Color = Theme.rail
     var dotted: Bool = false
-    /// Оставить только кружок: линию рисует LegProgressLine
+    /// Оставить только кружок: линию рисует LegLine
     var lineHidden: Bool = false
     @ViewBuilder let left: Left
     @ViewBuilder let content: Content
@@ -552,6 +582,8 @@ struct TimelineRow<Left: View, Content: View>: View {
             case .stop:
                 Circle()
                     .fill(color)
+                    // под точкой проходит общая линия — чтобы не просвечивала
+                    .background(Circle().fill(lineHidden ? Theme.block : Color.clear))
                     .frame(width: 9, height: 9)
                     .padding(.vertical, 5)
             case .line:
@@ -571,40 +603,37 @@ struct TimelineRow<Left: View, Content: View>: View {
     }
 }
 
-/// Сплошная линия от кружка отправления до кружка прибытия.
-/// Яркая часть — какая доля пути между ними уже пройдена (по времени).
-private struct LegProgressLine: View {
-    let color: Color
-    let start: Date?
-    let end: Date?
-
-    /// Геометрия TimelineRow: отступ 16 + время 66 + промежуток 12 + половина колонки 20
-    private let centerX: CGFloat = 104
-    /// Нижний край кружка отправления (6 + 20) и верхний край кружка прибытия в следующей строке
-    private let top: CGFloat = 26
-    private let overlap: CGFloat = 6
-
-    private func progress(at now: Date) -> CGFloat {
-        guard let start, let end, end > start else { return 0 }
-        return CGFloat(min(max(now.timeIntervalSince(start) / end.timeIntervalSince(start), 0), 1))
+/// Где находятся строки остановок (0, 1, …) и прибытия (LegLine.endRow)
+private struct RowAnchors: PreferenceKey {
+    static let defaultValue: [Int: Anchor<CGRect>] = [:]
+    static func reduce(value: inout [Int: Anchor<CGRect>], nextValue: () -> [Int: Anchor<CGRect>]) {
+        value.merge(nextValue()) { $1 }
     }
+}
+
+/// Непрерывная линия от кружка отправления до кружка прибытия.
+/// Одна и та же для свёрнутых и развёрнутых остановок, поэтому плавно растягивается.
+private struct LegLine: View {
+    static let endRow = -1
+    /// Нижний край кружка отправления: 6 + 20
+    static let top: CGFloat = 26
+
+    let color: Color
+    let bottom: CGFloat
+    /// До какой высоты закрашено ярко
+    let fill: CGFloat
+    let now: Date
 
     var body: some View {
-        GeometryReader { geo in
-            let height = max(geo.size.height - top + overlap, 0)
-            TimelineView(.periodic(from: .now, by: 10)) { ctx in
-                let done = progress(at: ctx.date)
-                ZStack(alignment: .top) {
-                    Rectangle().fill(color.opacity(0.4))
-                    Rectangle().fill(color)
-                        .frame(height: height * done)
-                        .animation(.easeInOut(duration: 0.8), value: done)
-                }
-                .frame(width: 4, height: height)
-                .offset(x: centerX - 2, y: top)
-            }
+        ZStack(alignment: .top) {
+            Rectangle().fill(color.opacity(0.4))
+            Rectangle().fill(color)
+                .frame(height: max(min(fill, bottom) - Self.top, 0))
+                .animation(.easeInOut(duration: 0.8), value: now)
         }
-        .allowsHitTesting(false)
+        .frame(width: 4, height: max(bottom - Self.top, 0))
+        // геометрия TimelineRow: отступ 16 + время 66 + промежуток 12 + половина колонки 20
+        .offset(x: 104 - 2, y: Self.top)
         .accessibilityHidden(true)
     }
 }

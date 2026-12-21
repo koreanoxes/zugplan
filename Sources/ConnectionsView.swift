@@ -209,10 +209,12 @@ struct ConnectionsView: View {
         do {
             let r = try await APIClient.shared.journeys(query)
             if Task.isCancelled { return }
-            journeys = r.journeys
-            earlierRef = r.earlierRef
-            laterRef = r.laterRef
-            errorText = nil
+            withAnimation(.snappy) {
+                journeys = r.journeys
+                earlierRef = r.earlierRef
+                laterRef = r.laterRef
+                errorText = nil
+            }
         } catch {
             errorText = error.localizedDescription
         }
@@ -231,10 +233,10 @@ struct ConnectionsView: View {
             let known = Set(journeys.map(\.id))
             let fresh = r.journeys.filter { !known.contains($0.id) }
             if earlier {
-                journeys = fresh + journeys
+                withAnimation(.snappy) { journeys = fresh + journeys }
                 earlierRef = r.earlierRef
             } else {
-                journeys += fresh
+                withAnimation(.snappy) { journeys += fresh }
                 laterRef = r.laterRef
             }
             errorText = nil

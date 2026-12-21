@@ -81,7 +81,7 @@ struct StationPickerView: View {
         do {
             let found = try await APIClient.shared.searchStations(q)
             if Task.isCancelled { return }
-            results = found
+            withAnimation(.snappy) { results = found }
             errorText = nil
         } catch {
             if !Task.isCancelled { errorText = error.localizedDescription }

@@ -104,7 +104,7 @@ struct StationView: View {
         .sheet(isPresented: $showMap) { mapSheet }
         .refreshable { await load() }
         .task(id: arrivals) {
-            departures = []
+            withAnimation(.snappy) { departures = [] }
             while !Task.isCancelled {
                 await load()
                 try? await Task.sleep(for: .seconds(60))
@@ -147,9 +147,11 @@ struct StationView: View {
         do {
             let list = try await APIClient.shared.departures(stopID: id, arrivals: arrivals)
             if Task.isCancelled { return }
-            departures = list
-            errorText = nil
-            lastUpdate = Date()
+            withAnimation(.snappy) {
+                departures = list
+                errorText = nil
+                lastUpdate = Date()
+            }
         } catch {
             if !Task.isCancelled { errorText = error.localizedDescription }
         }

@@ -28,6 +28,7 @@ struct RootView: View {
     @EnvironmentObject private var app: AppState
     @EnvironmentObject private var tracking: TrackingStore
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         TabView(selection: $app.tab) {
@@ -52,6 +53,8 @@ struct RootView: View {
                 .tabItem { Label("Настройки", systemImage: "gearshape.fill") }
                 .tag(AppTab.settings)
         }
+        // «Уменьшение движения» в iPhone отключает наши анимации
+        .transaction { if reduceMotion { $0.animation = nil } }
         .task {
             await LiveActivityManager.endFinished()
             tracking.refresh()

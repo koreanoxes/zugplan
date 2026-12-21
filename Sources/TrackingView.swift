@@ -5,22 +5,24 @@ struct TrackingView: View {
     @EnvironmentObject private var tracking: TrackingStore
     @EnvironmentObject private var app: AppState
     @State private var note: String?
+    @State private var opened: Journey?
 
     var body: some View {
         List {
             if !tracking.items.isEmpty {
                 Section {
                     ForEach(tracking.items) { item in
-                        Group {
-                            if let journey = TrackedJourneys.journey(for: item.attributes.journeyKey) {
-                                NavigationLink {
-                                    JourneyDetailView(journey: journey)
-                                } label: {
-                                    TrackedRow(item: item) { tracking.end(item) }
-                                }
-                            } else {
-                                TrackedRow(item: item) { tracking.end(item) }
-                            }
+                        Button {
+                            opened = TrackedJourneys.journey(for: item.attributes.journeyKey)
+                        } label: {
+                            TrackedRow(item: item)
+                                .foregroundStyle(Color.primary)
+                        }
+                        .buttonStyle(.press)
+                        // отдельно от строки, чтобы нажатия не путались
+                        .overlay(alignment: .topTrailing) {
+                            StopTrackingButton { tracking.end(item) }
+                                .padding(.top, 6)
                         }
                             .swipeActions {
                                 Button("Отключить", role: .destructive) { tracking.end(item) }
@@ -49,6 +51,11 @@ struct TrackingView: View {
                 }
             }
         }
+        .animation(.snappy, value: tracking.items.map(\.id))
+        .navigationDestination(isPresented: Binding(get: { opened != nil },
+                                                    set: { if !$0 { opened = nil } })) {
+            if let opened { JourneyDetailView(journey: opened) }
+        }
         .navigationTitle("Слежу")
         .refreshable {
             // отдельная задача: перерисовка списка не должна отменить загрузку
@@ -59,9 +66,24 @@ struct TrackingView: View {
     }
 }
 
+private struct StopTrackingButton: View {
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: "bell.slash.fill")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(Theme.late)
+                .frame(width: 34, height: 34)
+                .background(Theme.late.opacity(0.12), in: Circle())
+        }
+        .buttonStyle(.press)
+        .accessibilityLabel("Отключить")
+    }
+}
+
 private struct TrackedRow: View {
     let item: TrackingStore.Item
-    let onStop: () -> Void
 
     private var line: Line {
         Line(name: item.attributes.lineName, fullName: item.attributes.lineName,
@@ -79,15 +101,8 @@ private struct TrackedRow: View {
                         .lineLimit(1)
                 }
                 Spacer(minLength: 4)
-                Button(action: onStop) {
-                    Image(systemName: "bell.slash.fill")
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(Theme.late)
-                        .frame(width: 34, height: 34)
-                        .background(Theme.late.opacity(0.12), in: Circle())
-                }
-                .buttonStyle(.pressTinted)
-                .accessibilityLabel("Отключить")
+                // место под кнопку «Отключить», она лежит поверх строки
+                Color.clear.frame(width: 34, height: 34)
             }
 
             HStack(alignment: .top) {
@@ -113,6 +128,7 @@ private struct TrackedRow: View {
 
             TimelineView(.periodic(from: .now, by: 30)) { ctx in
                 Text(status(now: ctx.date))
+                    .rolling(status(now: ctx.date))
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }

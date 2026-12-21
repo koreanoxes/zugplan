@@ -24,8 +24,9 @@ struct TripView: View {
                         ErrorRow(text: errorText).padding()
                     }
                     if let leg {
-                        TimelineView(.periodic(from: .now, by: 30)) { ctx in
+                        TimelineView(.periodic(from: .now, by: 10)) { ctx in
                             stops(leg, now: ctx.date)
+                                .animation(.easeInOut(duration: 0.8), value: ctx.date)
                         }
                     }
                     if let lastUpdate {
@@ -149,7 +150,7 @@ struct TripView: View {
         do {
             let l = try await APIClient.shared.trip(id: tripId)
             if Task.isCancelled { return }
-            leg = l
+            withAnimation(.snappy) { leg = l }
             errorText = nil
             lastUpdate = Date()
         } catch {

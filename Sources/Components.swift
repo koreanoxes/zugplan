@@ -146,6 +146,7 @@ struct TimeStack: View {
                 .font(font)
                 .monospacedDigit()
                 .strikethrough(cancelled)
+                .rolling(planned)
             if cancelled {
                 Text("отменён")
                     .font(.caption.weight(.semibold))
@@ -155,6 +156,7 @@ struct TimeStack: View {
                     .font(font)
                     .monospacedDigit()
                     .foregroundStyle(delayMinutes >= 6 ? Theme.late : Theme.onTime)
+                    .rolling(actual)
             }
         }
     }
@@ -178,6 +180,7 @@ struct PlatformBadge: View {
                 .background(changed ? Theme.late : Theme.platform,
                             in: RoundedRectangle(cornerRadius: 5, style: .continuous))
                 .fixedSize()
+                .rolling(value)
         }
     }
 }

@@ -217,8 +217,9 @@ private struct LegBlock: View {
 
     var body: some View {
         VStack(spacing: 0) {
+            VStack(spacing: 0) {
             // Отправление
-            TimelineRow(marker: .start, color: color) {
+            TimelineRow(marker: .start, color: color, lineHidden: !expanded) {
                 TimeStack(planned: leg.plannedDeparture, actual: leg.departure,
                           realtime: leg.realtime, cancelled: leg.isCancelled, large: true)
             } content: {
@@ -228,7 +229,7 @@ private struct LegBlock: View {
             }
 
             // Поезд / автобус
-            TimelineRow(marker: .line, color: color) {
+            TimelineRow(marker: .line, color: color, lineHidden: !expanded) {
                 Text(durationText(legDuration))
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
@@ -298,6 +299,14 @@ private struct LegBlock: View {
                 .padding(.vertical, 8)
             }
 
+            }
+            .overlay(alignment: .topLeading) {
+                // остановки свёрнуты — одна линия, которая заполняется по мере пути
+                if !expanded {
+                    LegProgressLine(color: baseColor, start: depTime, end: arrTime)
+                }
+            }
+
             // Промежуточные остановки
             if expanded {
                 ForEach(Array(intermediate.enumerated()), id: \.offset) { _, s in
@@ -319,7 +328,7 @@ private struct LegBlock: View {
             }
 
             // Прибытие
-            TimelineRow(marker: .end, color: tint(after: arrTime)) {
+            TimelineRow(marker: .end, color: tint(after: arrTime), lineHidden: !expanded) {
                 TimeStack(planned: leg.plannedArrival, actual: leg.arrival,
                           realtime: leg.realtime, cancelled: leg.isCancelled, large: true)
             } content: {
@@ -502,6 +511,8 @@ struct TimelineRow<Left: View, Content: View>: View {
     let marker: TimelineMarker
     var color: Color = Theme.rail
     var dotted: Bool = false
+    /// Оставить только кружок: линию рисует LegProgressLine
+    var lineHidden: Bool = false
     @ViewBuilder let left: Left
     @ViewBuilder let content: Content
 
@@ -555,8 +566,46 @@ struct TimelineRow<Left: View, Content: View>: View {
     /// и на полупрозрачной линии были видны «шарики»
     private func segment(visible: Bool) -> some View {
         VLine()
-            .stroke(visible ? color : Color.clear, style: StrokeStyle(lineWidth: 4, lineCap: .butt))
+            .stroke(visible && !lineHidden ? color : Color.clear, style: StrokeStyle(lineWidth: 4, lineCap: .butt))
             .frame(width: 4)
+    }
+}
+
+/// Сплошная линия от кружка отправления до кружка прибытия.
+/// Яркая часть — какая доля пути между ними уже пройдена (по времени).
+private struct LegProgressLine: View {
+    let color: Color
+    let start: Date?
+    let end: Date?
+
+    /// Геометрия TimelineRow: отступ 16 + время 66 + промежуток 12 + половина колонки 20
+    private let centerX: CGFloat = 104
+    /// Нижний край кружка отправления (6 + 20) и верхний край кружка прибытия в следующей строке
+    private let top: CGFloat = 26
+    private let overlap: CGFloat = 6
+
+    private func progress(at now: Date) -> CGFloat {
+        guard let start, let end, end > start else { return 0 }
+        return CGFloat(min(max(now.timeIntervalSince(start) / end.timeIntervalSince(start), 0), 1))
+    }
+
+    var body: some View {
+        GeometryReader { geo in
+            let height = max(geo.size.height - top + overlap, 0)
+            TimelineView(.periodic(from: .now, by: 10)) { ctx in
+                let done = progress(at: ctx.date)
+                ZStack(alignment: .top) {
+                    Rectangle().fill(color.opacity(0.4))
+                    Rectangle().fill(color)
+                        .frame(height: height * done)
+                        .animation(.easeInOut(duration: 0.8), value: done)
+                }
+                .frame(width: 4, height: height)
+                .offset(x: centerX - 2, y: top)
+            }
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 }
 

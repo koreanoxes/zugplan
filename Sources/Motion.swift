@@ -26,13 +26,3 @@ extension View {
         contentTransition(.numericText()).animation(.snappy, value: value)
     }
 }
-
-extension AnyTransition {
-    /// Остановки при разворачивании: выезжают сверху по очереди, прячутся сразу
-    static func stopRow(_ index: Int) -> AnyTransition {
-        .asymmetric(
-            insertion: .opacity.combined(with: .offset(y: -12))
-                .animation(.snappy.delay(Double(min(index, 12)) * 0.025)),
-            removal: .opacity.animation(.easeOut(duration: 0.12)))
-    }
-}

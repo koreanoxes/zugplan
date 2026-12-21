@@ -304,8 +304,9 @@ private struct LegBlock: View {
                 .padding(.vertical, 8)
             }
 
-            // Промежуточные остановки
-            if expanded {
+            // Промежуточные остановки: всегда на месте, но окно над ними раскрывается от нуля.
+            // Так они открываются вслед за линией и не налезают на строку прибытия.
+            VStack(spacing: 0) {
                 ForEach(Array(intermediate.enumerated()), id: \.offset) { i, s in
                     TimelineRow(marker: .stop, color: tint(after: stopTime(s)), lineHidden: true) {
                         TimeStack(planned: s.plannedDeparture ?? s.plannedArrival,
@@ -322,9 +323,12 @@ private struct LegBlock: View {
                         }
                     }
                     .anchorPreference(key: RowAnchors.self, value: .bounds) { [i: $0] }
-                    .transition(.stopRow(i))
                 }
             }
+            .frame(height: expanded ? nil : 0, alignment: .top)
+            .clipped()
+            .opacity(expanded ? 1 : 0)
+            .accessibilityHidden(!expanded)
 
             // Прибытие
             TimelineRow(marker: .end, color: tint(after: arrTime), lineHidden: true) {

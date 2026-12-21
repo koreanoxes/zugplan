@@ -389,40 +389,42 @@ private struct LockScreenView: View {
 
     var body: some View {
         let focus = Focus(context)
-        VStack(alignment: .leading, spacing: 10) {
+        // экран блокировки — не выше ~160 pt, иначе iOS обрезает верх: всё компактно
+        VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
                 LineChip(line: focus.line, product: focus.product, color: focus.color, large: true)
+                if let p = focus.platform {
+                    PlatformChip(platform: p, small: true)
+                }
                 Text(focus.label)
-                    .font(.subheadline.weight(.medium))
+                    .font(.footnote.weight(.medium))
+                    .foregroundStyle(.white.opacity(0.85))
                     .lineLimit(1)
                 Spacer(minLength: 4)
                 Countdown(target: focus.target, cancelled: context.state.cancelled)
-                    .font(.headline.weight(.bold))
+                    .font(.title3.weight(.bold))
                     .foregroundStyle(focus.color)
             }
-            HStack(alignment: .top) {
-                TimeColumn(planned: context.state.plannedDeparture,
-                           actual: context.state.departure,
-                           realtime: context.state.realtime,
-                           station: context.attributes.fromName)
-                Spacer(minLength: 8)
-                TimeColumn(planned: context.state.plannedArrival,
-                           actual: context.state.arrival,
-                           realtime: context.state.realtime,
-                           station: context.attributes.toName,
-                           alignment: .trailing)
+            HStack(spacing: 4) {
+                Text("\(context.attributes.fromName) → \(context.attributes.toName)")
+                    .lineLimit(1)
+                    .foregroundStyle(.white.opacity(0.7))
+                Spacer(minLength: 4)
+                Text("прибытие \(hm(context.state.arrival))")
+                    .fontWeight(.semibold)
+                    .monospacedDigit()
+                    .foregroundStyle(context.state.realtime &&
+                                     context.state.arrival.timeIntervalSince(context.state.plannedArrival) >= 6 * 60
+                                     ? lateColor : .white)
             }
+            .font(.caption)
             TripProgress(context: context, tint: focus.color)
             if let legs = context.attributes.legs, legs.count > 1 {
-                LegList(legs: legs, current: focus.index, maxRows: 4)
-            } else if let p = context.state.platform {
-                HStack {
-                    PlatformChip(platform: p, small: true)
-                    Text("без пересадок").font(.footnote).foregroundStyle(.white.opacity(0.7))
-                }
+                LegList(legs: legs, current: focus.index, maxRows: 2, compact: true)
             }
         }
         .foregroundStyle(.white)
-        .padding(16)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 14)
     }
 }

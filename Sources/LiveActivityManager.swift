@@ -2,6 +2,29 @@ import ActivityKit
 import Foundation
 import SwiftUI
 
+/// Полные данные отслеживаемых поездок, чтобы открыть их с вкладки «Слежу»
+enum TrackedJourneys {
+    private static let key = "trackedJourneys.v1"
+
+    static func save(_ journey: Journey, key k: String) {
+        var all = UserDefaults.standard.dictionary(forKey: key) as? [String: Data] ?? [:]
+        if let data = try? JSONEncoder().encode(journey) { all[k] = data }
+        // старые поездки (давно приехавшие) не копим
+        let now = Date()
+        all = all.filter { _, d in
+            guard let j = try? JSONDecoder().decode(Journey.self, from: d),
+                  let arr = j.arrival ?? j.plannedArrival else { return false }
+            return arr.addingTimeInterval(24 * 3600) > now
+        }
+        UserDefaults.standard.set(all, forKey: key)
+    }
+
+    static func journey(for k: String?) -> Journey? {
+        guard let k, let d = (UserDefaults.standard.dictionary(forKey: key) as? [String: Data])?[k] else { return nil }
+        return try? JSONDecoder().decode(Journey.self, from: d)
+    }
+}
+
 enum LiveActivityManager {
     static var isEnabled: Bool { ActivityAuthorizationInfo().areActivitiesEnabled }
 
@@ -59,6 +82,7 @@ enum LiveActivityManager {
         )
         // staleDate = ближайшая смена (отправление/прибытие): iOS перерисует остров в этот момент
         PCSync.remember(journey, key: key(for: journey))
+        TrackedJourneys.save(journey, key: key(for: journey))
         do {
             _ = try Activity.request(attributes: attributes,
                                      content: ActivityContent(state: state,

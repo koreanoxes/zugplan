@@ -10,7 +10,17 @@ struct TrackingView: View {
             if !tracking.items.isEmpty {
                 Section {
                     ForEach(tracking.items) { item in
-                        TrackedRow(item: item) { tracking.end(item) }
+                        Group {
+                            if let journey = TrackedJourneys.journey(for: item.attributes.journeyKey) {
+                                NavigationLink {
+                                    JourneyDetailView(journey: journey)
+                                } label: {
+                                    TrackedRow(item: item) { tracking.end(item) }
+                                }
+                            } else {
+                                TrackedRow(item: item) { tracking.end(item) }
+                            }
+                        }
                             .swipeActions {
                                 Button("Отключить", role: .destructive) { tracking.end(item) }
                             }

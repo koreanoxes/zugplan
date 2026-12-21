@@ -14,7 +14,7 @@ struct Stop: Codable, Hashable {
     var displayName: String { name ?? "Без названия" }
 }
 
-struct Line: Hashable {
+struct Line: Hashable, Codable {
     /// Короткое имя: «RE6», «ICE 847», «S6», «780»
     var name: String?
     /// Полное имя с номером рейса: «RE6 (89715)»
@@ -25,7 +25,7 @@ struct Line: Hashable {
     var textColor: String?
 }
 
-struct Remark: Hashable {
+struct Remark: Hashable, Codable {
     var type: String?
     var summary: String?
     var text: String?
@@ -51,7 +51,7 @@ struct Departure: Identifiable {
     var id: String { (tripId ?? "\(line?.name ?? "")-\(direction ?? "")") + "\(plannedWhen?.timeIntervalSince1970 ?? 0)" }
 }
 
-struct Stopover: Hashable {
+struct Stopover: Hashable, Codable {
     var stop: Stop?
     var arrival: Date?
     var plannedArrival: Date?
@@ -64,12 +64,12 @@ struct Stopover: Hashable {
     var cancelled: Bool?
 }
 
-struct Price: Hashable {
+struct Price: Hashable, Codable {
     var amount: Double?
     var currency: String?
 }
 
-struct Leg: Identifiable {
+struct Leg: Identifiable, Codable {
     var tripId: String?
     var origin: Stop?
     var destination: Stop?
@@ -107,7 +107,7 @@ struct Leg: Identifiable {
     var isCancelled: Bool { cancelled == true }
 }
 
-struct Journey: Identifiable {
+struct Journey: Identifiable, Codable {
     var legs: [Leg]
     var price: Price?
 

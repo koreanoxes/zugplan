@@ -25,7 +25,7 @@ struct JourneyDetailView: View {
                     VStack(spacing: 0) {
                         ForEach(Array(journey.legs.enumerated()), id: \.offset) { index, leg in
                             if leg.isWalking {
-                                WalkBand(leg: leg)
+                                WalkBand(leg: leg, transferMinutes: walkTransfer(at: index))
                             } else {
                                 if let gap = transferGap(before: index) {
                                     GapBand(text: gap < 5 ? "Пересадка · мало времени" : "Пересадка",
@@ -122,6 +122,16 @@ struct JourneyDetailView: View {
         guard !prev.isWalking,
               let arr = prev.arrival ?? prev.plannedArrival,
               let dep = cur.departure ?? cur.plannedDeparture else { return nil }
+        return max(Int(dep.timeIntervalSince(arr) / 60), 0)
+    }
+
+    /// Всё время на пересадку вокруг пешего отрезка: от прибытия до следующего отправления.
+    /// nil — пешком в начале или в конце поездки, пересадки нет.
+    private func walkTransfer(at index: Int) -> Int? {
+        guard let prev = journey.legs[..<index].last(where: { !$0.isWalking }),
+              let next = journey.legs[(index + 1)...].first(where: { !$0.isWalking }),
+              let arr = prev.arrival ?? prev.plannedArrival,
+              let dep = next.departure ?? next.plannedDeparture else { return nil }
         return max(Int(dep.timeIntervalSince(arr) / 60), 0)
     }
 }
@@ -313,6 +323,8 @@ private struct LegBlock: View {
 
 private struct WalkBand: View {
     let leg: Leg
+    /// Слева показываем время на пересадку, а сколько идти — в тексте
+    let transferMinutes: Int?
     @Environment(\.openURL) private var openURL
 
     private var minutes: Int {
@@ -332,14 +344,14 @@ private struct WalkBand: View {
 
     var body: some View {
         if leg.origin?.key == leg.destination?.key {
-            GapBand(text: "Пересадка", minutes: minutes)
+            GapBand(text: "Пересадка", minutes: transferMinutes ?? minutes)
         } else {
             let distance = leg.distance.map { "\($0) м пешком" } ?? "Пешком"
             // нажатие открывает пеший маршрут в Apple Картах
             Button {
                 if let mapsURL { openURL(mapsURL) }
             } label: {
-                GapBand(text: "\(distance) (≈\(minutes) мин)", minutes: minutes, icon: "figure.walk")
+                GapBand(text: "\(distance) (≈\(minutes) мин)", minutes: transferMinutes ?? minutes, icon: "figure.walk")
             }
             .buttonStyle(.press)
         }
